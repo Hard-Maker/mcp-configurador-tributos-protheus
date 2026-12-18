@@ -1,0 +1,24 @@
+---
+titulo: Índice — diário
+tipo: referencia
+escopo: geral
+release: "12.1.2510"
+estado: rascunho
+revisao: 2026-12-18
+fontes: []
+tags: [indice, projeto]
+---
+
+
+# Índice — diário
+
+Um arquivo por dia de trabalho, do mais recente para o mais antigo.
+
+| Dia | Resumo |
+| --- | --- |
+| [[2026-12-18]] | Frentes concluídas, motor de conferência e mapa, reanálise do piloto, proposta de arquitetura. |
+| [[2026-12-17]] | Abertura do projeto, plano aprovado, estrutura do cofre e método. |
+
+## Fontes
+
+- Notas desta pasta.

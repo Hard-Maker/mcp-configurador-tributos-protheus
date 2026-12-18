@@ -1,0 +1,51 @@
+---
+titulo: Perguntas em aberto
+tipo: referencia
+escopo: geral
+release: "12.1.2510"
+estado: rascunho
+revisao: 2026-12-18
+fontes: []
+tags: [projeto, perguntas]
+---
+
+
+# Perguntas em aberto
+
+Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira decisão ou nota. Perguntas sobre um cliente ficam na pasta do cliente, não aqui.
+
+## Para o responsável pelo projeto
+
+| # | Pergunta | Por que importa |
+| --- | --- | --- |
+| P1 | O modelo em branco da planilha traz nome de cliente no nome da primeira aba e nos metadados do arquivo. Pode ser versionado assim, ou entra uma cópia limpa? | O repositório não deve ter dado de cliente. Ver [[estrutura-da-planilha-modelo]]. |
+| P2 | Qual porta construir primeiro: skill ou servidor MCP? Quais assistentes a equipe usa? | Define a etapa 8 do [[roteiro]]. Ver [[2026-12-17-arquitetura-da-ferramenta]]. |
+| P3 | O TDN recusou leitura automática. Há exportação das páginas, ou acesso autenticado, para conferir as notas de `10-conceitos-tdn`? | Essas notas vêm de trechos de busca, não de páginas lidas inteiras. Ver [[10-conceitos-tdn/_indice\|índice dos conceitos]]. |
+| P4 | Há ambiente de homologação com o Configurador ativo para testar no simulador? | Várias afirmações sobre o motor vêm só de leitura de código. |
+| P5 | A planilha gerada deve trazer a lista de produtos de cada perfil, ou só a regra (por NCM) para montá-la no facilitador? | O ERP casa perfil de produto por código de produto. Ver [[fisa166]] e [[fisa171]]. |
+| P6 | A planilha modelo não tem coluna de vigência inicial, que o cadastro exige. Acrescentar ao modelo? | Ver [[vigencia-historico-e-bloqueios]]. |
+
+## Sobre o ERP, a confirmar em base ou com a TOTVS
+
+| # | Pergunta | Onde está a leitura atual |
+| --- | --- | --- |
+| E1 | Duas regras do mesmo tributo enquadradas no mesmo item: as duas são calculadas e, com base ou valor, gravadas; a checagem contra o legado olha só a primeira. Confirmar o efeito no livro e no título em base. | [[enquadramento-de-regras]], [[configurador-x-tes-legado]] |
+| E2 | `VAL:IPI` vale zero quando o IPI vem da TES e não de regra do Configurador? | [[operandos-de-formula]] |
+| E3 | Qual o parâmetro ou condição que ativa o Configurador por rotina? Não foi localizado parâmetro de ativação. | [[configurador-x-tes-legado]] |
+| E4 | Como o CFOP de entrada é atribuído na importação do XML de terceiros? | [[cfop-de-entrada-na-importacao-de-xml]] |
+| E5 | Os códigos CBSREG, IBSERG e IBSMRG correspondem à tributação regular informada no XML? | [[triagem-da-jornada]] |
+| E6 | O Classificador Tributário grava regras pelos modelos das telas a partir de um serviço externo licenciado. Com que status as regras nascem, e o cliente tem esse serviço? | [[importacao-em-massa]] |
+| E8 | Na rota de comparação do simulador, pontos de entrada do reprocessamento continuam executando. Há customização nesses pontos no ambiente do cliente? | [[simulador-rotas-rest]] |
+| E7 | Diferimento de 100% e parcela reduzida: o que vai para cada coluna do livro? | [[escrituracao-diferimento-e-parcela-reduzida]] |
+
+## Sobre o método
+
+| # | Pergunta | Onde |
+| --- | --- | --- |
+| M1 | O recorte que reproduz a aba Regras por NCM (só modelo 55, sem NCM zerada, sem devolução de emissão própria) vale para outros clientes? | [[reconstrucao-de-aliquotas-por-ncm]] |
+| M2 | A chave de cenário deve levar o par de UFs por padrão? | [[criterios-de-cenario]] |
+| M3 | "Gera duplicata" pode ser sugerido pela forma de pagamento? | [[mapa-tributario-por-cenario]] |
+
+## Fontes
+
+- Pendências levantadas nas sessões de 17 e 18/12/2026.

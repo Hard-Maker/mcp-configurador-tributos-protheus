@@ -1,0 +1,18 @@
+# Dados de clientes: nunca versionar (XMLs, planilhas preenchidas, relatórios, evidências)
+clientes/
+
+# Saídas de execução e temporários
+execucao/
+saida/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Obsidian: estado local da interface (a configuração do cofre é versionada)
+conhecimento/.obsidian/workspace*.json
+conhecimento/.obsidian/cache
+.trash/
+
+# Arquivos auxiliares do Windows e do Excel
+desktop.ini
+~$*.xlsx
