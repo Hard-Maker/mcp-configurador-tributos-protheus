@@ -21,7 +21,7 @@ SKILL = os.path.join(SKILLS, "mapeamento", "SKILL.md")
 REFERENCIA = os.path.join(SKILLS, "mapeamento", "referencia")
 
 # Scripts que a skill roda e as formas do comando Python que ela aceita (python3, python, py -3).
-SCRIPTS_DA_SKILL = ("extrair", "mapa", "gerar", "consultar", "localizar", "planilha", "conferir")
+SCRIPTS_DA_SKILL = ("filtrar", "extrair", "mapa", "gerar", "consultar", "localizar", "planilha", "conferir")
 FORMAS_DO_PYTHON = ("python3", "python", "py -3")
 LIMITE_DESCRICAO = 1024
 

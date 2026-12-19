@@ -10,8 +10,8 @@
 #   - 1 NFC-e de saída;
 #   - 1 nota de compra, emitida por um fornecedor (terceiro);
 #   - 1 nota própria de OUTRO CNPJ (outra filial), em que a filial não é emitente nem destinatária.
-# O motor ainda não gera a planilha de um lote com a nota de outra filial (gerar.py sai com código 4):
-# com --so-uma-filial a nota de outro CNPJ fica de fora, e é esse ZIP que serve para gerar a planilha.
+# O filtrar.py tira a nota de outro CNPJ antes da extração, e o lote completo chega à planilha. Sem o filtro,
+# o gerar.py sai com código 4 por causa dela; com --so-uma-filial a nota já fica de fora do ZIP.
 
 import os
 import sys

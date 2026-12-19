@@ -13,13 +13,15 @@ Peça o que faltar: a planilha `.xlsx`, o lote (ZIP ou pasta) e o CNPJ da filial
 ## Comandos
 
 ```text
-python3 -I -B "<plugin>/motor/extrair.py" "<lote>" "<cnpj>" "<rev>"
+python3 -I -B "<plugin>/motor/filtrar.py" "<lote>" "<cnpj>" "<rev>"
+python3 -I -B "<plugin>/motor/extrair.py" "<rev>/lote-filtrado.zip" "<cnpj>" "<rev>"
 python3 -I -B "<plugin>/motor/planilha.py" "<planilha.xlsx>" "<rev>/planilha"
 python3 -I -B "<plugin>/motor/conferir.py" "<rev>"
 python3 -I -B "<plugin>/motor/consultar.py" revisao "<rev>"
 ```
 
-- `extrair.py` lê o lote, como na geração. Os avisos de escopo (outra filial, compras, CT-e, NFS-e) valem aqui também.
+- `filtrar.py` roda primeiro, como na geração (`gerar.md`, passo 2): grava `<rev>/lote-filtrado.zip` só com as notas em que o CNPJ é emitente ou destinatário, e `<rev>/filtro.json` com o que saiu. Código 3: nenhum documento com esse CNPJ; pare e devolva os emitentes de `cnpjs_fora`. Sem o filtro, as notas de outra filial entrariam na conferência como itens sem linha.
+- `extrair.py` lê o lote filtrado, nunca o original. Os avisos de escopo (o que o filtro tirou, compras, CT-e, NFS-e) valem aqui também.
 - `planilha.py` só lê a planilha; não a altera. Código 1: arquivo que não abre como `.xlsx` ou fora do modelo; mostre a mensagem. Aba que ele não reconhece sai como aviso.
 - `conferir.py` grava `<rev>/conferencia/`.
 - `consultar.py revisao` lê `conferencia/comparacao.json`, grava `<rev>/revisao.md` e mostra um resumo curto. Código 2: falta um arquivo; a mensagem diz qual script o produz.
@@ -70,7 +72,7 @@ O fim do `revisao.md` tem a tabela "Como achar o detalhe", com o arquivo de `con
 | `NCM_FALTANDO` | `extras.json` | - |
 | `SEM_LEITURA`, `NCM_SO_ICMS`, `NFCE_FORA_DO_UNIVERSO` | `comparacao.json` | `comparacao.json` |
 
-Esses arquivos podem ser grandes e são JSON com recuo (`indent=1`): um registro ocupa várias linhas, e o `grep` devolve só a linha que casou, não o registro. Ache o registro pedido com `grep -n` (pelo `ref` do item ou pelo número da linha) para saber em que linha do arquivo ele está, e leia só o trecho em volta dela com a ferramenta Read, usando `offset` e `limit`. Não leia o arquivo inteiro. Para ver o item no XML, use `localizar.py` como em `explicar.md`, com `"<rev>/inventario.json"`.
+Esses arquivos podem ser grandes e são JSON com recuo (`indent=1`): um registro ocupa várias linhas, e o `grep` devolve só a linha que casou, não o registro. Ache o registro pedido com `grep -n` (pelo `ref` do item ou pelo número da linha) para saber em que linha do arquivo ele está, e leia só o trecho em volta dela com a ferramenta Read, usando `offset` e `limit`. Não leia o arquivo inteiro. Para ver o item no XML, use `localizar.py` como em `explicar.md`, com o lote `"<rev>/lote-filtrado.zip"` e `"<rev>/inventario.json"`.
 
 ## Planilha que o próprio motor gerou
 

@@ -1,6 +1,6 @@
 {
   "name": "configurador-tributos",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Configurador de tributos do Protheus: lê os XMLs do cliente, aponta as pendências e gera a planilha de configuração fiscal.",
   "author": {
     "name": "Sergio Artero"

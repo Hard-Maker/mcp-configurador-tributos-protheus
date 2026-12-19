@@ -53,9 +53,10 @@ Limites do motor achados ao construir a skill. A etapa 8 não mexe nos scripts e
 
 | # | Limite | Hoje |
 | --- | --- | --- |
-| 1 | Lote com notas próprias de outra filial (outro CNPJ): o `gerar.py` sai com código 4, porque a linha REVISAR da aba NCM cai fora de `tbListaEntradaSaida`. | A skill pede um lote por filial. |
+| 1 | Lote com notas próprias de outra filial (outro CNPJ): o `gerar.py` sai com código 4, porque a linha REVISAR da aba NCM cai fora de `tbListaEntradaSaida`. | Resolvido em 19/12/2026: o `filtrar.py` roda antes do `extrair.py` e só deixa no lote as notas em que o CNPJ é emitente ou destinatário. Sobra o caso de nota própria sem `tpNF` 0 ou 1, que ainda cai em REVISAR. |
 | 2 | Nome de cliente com mais de 11 caracteres: o `gerar.py` sai com código 2, porque com " - Jornada Unificada" o nome da aba passa de 31 caracteres. | A skill pede um nome curto. |
 | 3 | A revisão de uma planilha gerada pelo motor marca `LINHA_SEM_ITEM` nas linhas de NFC-e, porque o `conferir.py` deixa a NFC-e de fora. | O `revisao.md` lista a NFC-e entre o que não foi conferido, mas a linha de NFC-e aparece também como ajuste a verificar. |
+| 4 | O TSV do `mapa.py` grava valores copiados do XML (descrição, CST, CSOSN, cClassTrib, cEnq, cBenef, CFOP) sem proteção contra fórmula: um valor que comece com `=`, `+`, `-` ou `@` vira fórmula quando o TSV é colado ou aberto no Excel. Um XML de fornecedor preparado poderia usar isso. Achado pela revisão automática de segurança em 19/12/2026. Correção sugerida: prefixar com `'` a célula que comece com esses caracteres e validar os campos de código por padrão, trocando o que não casar por VALIDAR. | Nada. O analista não deve abrir o TSV do mapa no Excel com lote de terceiros sem antes olhar as células. |
 
 ## Notas citadas e ainda não escritas
 

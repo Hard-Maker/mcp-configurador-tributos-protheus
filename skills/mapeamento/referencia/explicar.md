@@ -32,7 +32,7 @@ python3 -I -B "<plugin>/motor/consultar.py" itens "<exec>" --pendencia <id>
 Lista os itens de exemplo e, para cada um, um comando do `localizar.py` escrito com `python3 -I` e com `<zip-ou-pasta-de-xml>` no lugar do lote. Antes de rodar, troque:
 
 - `python3 -I` pelo comando descoberto com `-I -B`;
-- `<zip-ou-pasta-de-xml>` pelo caminho do lote desta execução, entre aspas.
+- `<zip-ou-pasta-de-xml>` pelo lote que o `extrair.py` leu, entre aspas: na geração, `"<exec>/lote-filtrado.zip"`, nunca o lote original (as posições `Z0004` são do lote filtrado); na revisão, `"<rev>/lote-filtrado.zip"`.
 
 Fica assim:
 

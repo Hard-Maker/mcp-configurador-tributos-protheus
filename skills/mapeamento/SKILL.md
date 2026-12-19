@@ -2,6 +2,9 @@
 name: mapeamento
 description: Monta a planilha de mapeamento do Configurador de Tributos do Protheus (Jornada Unificada e Regras por NCM) e o mapa tributário a partir de um lote de XMLs de NF-e, NFC-e e CT-e de uma filial, com o motor do plugin; grava as pendências que o analista leva ao Fiscal do cliente; explica cada pendência com o trecho do XML e a nota do cofre; e revisa uma planilha já preenchida contra o lote, devolvendo só erros e ajustes. Use quando o analista pedir o mapa tributário, a planilha de mapeamento, as pendências para o Fiscal, a explicação de uma pendência ou de um item, ou a revisão de uma planilha preenchida.
 allowed-tools:
+  - 'Bash(python3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/filtrar.py" *)'
+  - 'Bash(python -I -B "${CLAUDE_PLUGIN_ROOT}/motor/filtrar.py" *)'
+  - 'Bash(py -3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/filtrar.py" *)'
   - 'Bash(python3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/extrair.py" *)'
   - 'Bash(python -I -B "${CLAUDE_PLUGIN_ROOT}/motor/extrair.py" *)'
   - 'Bash(py -3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/extrair.py" *)'
@@ -46,7 +49,7 @@ O trabalho pesado é do motor, scripts Python que estão no plugin. Você roda o
 
 1. **Você não decide enquadramento.** Cada célula gerada tem um estado: O (observado no XML), S (sugerido pelo método, a confirmar) ou P (pendente do Fiscal). Mantenha o estado ao falar de qualquer valor. Sugestão não é fato, e pendência não se responde por conta própria.
 2. **Não mexa no que o motor gravou.** Não altere a planilha gerada, nada em `geracao/` ou `conferencia/`, nem `pendencias-para-o-fiscal.md` e `revisao.md`. Pendência não se "resolve" mudando a planilha: quem muda é o analista, com a resposta do Fiscal.
-3. **Não leia XML nem `itens.jsonl` inteiros**, nem `estado.jsonl`, `pendencias.tsv`, `inventario.json` ou os arquivos de `conferencia/`. Use `consultar.py` para resumos e perguntas, `localizar.py` para um item, e contagens com `grep -c` ou `grep -o ... | sort | uniq -c`. Não refaça à mão o que o motor faz.
+3. **Não leia XML nem `itens.jsonl` inteiros**, nem `estado.jsonl`, `pendencias.tsv`, `inventario.json`, `filtro-entradas.jsonl` ou os arquivos de `conferencia/`. Use `consultar.py` para resumos e perguntas, `localizar.py` para um item, e contagens com `grep -c` ou `grep -o ... | sort | uniq -c`. Não refaça à mão o que o motor faz.
 4. **Não grave no Protheus**, nem por conector de ERP.
 5. **Erro do motor:** mostre a mensagem, diga o que ela significa e o que o analista pode fazer. Não contorne o erro mexendo em arquivos, e não escreva script próprio no lugar do motor. Falta no motor é assunto para o Sergio, não para um ajuste na conversa.
 6. **Separe sempre** o que está no XML, o que é interpretação e o que precisa de validação com o Fiscal.
@@ -62,19 +65,20 @@ Esta regra vale para os comandos do motor e para as conferências de git: rode c
 Todo script roda com `-I` (modo isolado) e `-B` (sem gravar `__pycache__` no plugin). Os exemplos usam `python3`. Na primeira execução da conversa, descubra o comando Python como diz `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/python.md"`; se for `python` ou `py -3`, troque só essa palavra.
 
 ```text
-python3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/extrair.py" "<lote>" "<cnpj>" "<pasta-de-execucao>"
+python3 -I -B "${CLAUDE_PLUGIN_ROOT}/motor/filtrar.py" "<lote>" "<cnpj>" "<pasta-de-execucao>"
 ```
 
 | Script | Para quê |
 | --- | --- |
-| `extrair.py` | Lê o lote (ZIP ou pasta) e grava itens, inventário e resumo na pasta de execução. |
+| `filtrar.py` | Lê o lote (ZIP ou pasta) e grava na pasta de execução o `lote-filtrado.zip`, só com as notas em que o CNPJ é emitente ou destinatário, e o `filtro.json` com o que saiu. |
+| `extrair.py` | Lê o lote filtrado e grava itens, inventário e resumo na pasta de execução. |
 | `mapa.py` | Grava o mapa tributário em `mapa/`. |
 | `gerar.py` | Grava a planilha preenchida e os arquivos de apoio em `geracao/`. |
 | `consultar.py` | Resume a geração, agrupa e explica pendências, grava `pendencias-para-o-fiscal.md` e `revisao.md`. |
 | `localizar.py` | Mostra um item do lote, com o trecho `<det>` do XML. |
 | `planilha.py` e `conferir.py` | Leem uma planilha preenchida e a comparam com o lote (revisão). |
 
-O que cada script grava está em `"${CLAUDE_PLUGIN_ROOT}/motor/LEIA-ME.md"`. Num lote grande, `extrair.py` e `gerar.py` levam minutos: rode com tempo limite de 10 minutos.
+O que cada script grava está em `"${CLAUDE_PLUGIN_ROOT}/motor/LEIA-ME.md"`. Num lote grande, `filtrar.py`, `extrair.py` e `gerar.py` levam minutos: rode com tempo limite de 10 minutos.
 
 ## Pasta de trabalho
 
@@ -94,20 +98,21 @@ A data é a de hoje. O rótulo é curto, em minúsculas, com letras, números e 
 
 Leia a referência do passo quando ele começar, não antes.
 
-1. **Gerar** a planilha e o mapa: `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/gerar.md"`.
-   - Peça o que falta: lote (ZIP ou pasta), CNPJ da filial, nome curto do cliente, código da filial no ERP.
-   - Rode `extrair.py` e mostre o escopo: arquivos, CNPJ, período, pasta de execução, o que vai rodar e o que o motor não atende neste lote (notas de outra filial, notas de compra, CT-e, NFS-e). Mostre o `parametros.json` que vai gravar. **Espere a confirmação** (se o analista já a deu no pedido, diga que segue com ela, mas mostre o escopo do mesmo jeito). Se o lote tiver notas de outra filial, não rode `gerar.py`: peça um lote só desta filial (`gerar.md`, passo 3).
+1. **Gerar** a planilha e o mapa: `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/gerar.md"`. O fluxo é automático do filtro à entrega, e só para quando falta algo.
+   - Confira o que é obrigatório: lote (ZIP ou pasta), CNPJ da filial e nome curto do cliente. Faltando algum, não rode nada: devolva a lista do que falta. O código da filial no ERP é pedido junto, mas não segura o fluxo.
+   - **Sempre primeiro, `filtrar.py`:** lê o lote e cria `<exec>/lote-filtrado.zip`, só com as notas em que o CNPJ digitado é emitente ou destinatário (mais os CT-e com a filial e os eventos dessas notas). O lote original não muda. Se nenhuma nota tiver o CNPJ, pare e devolva os emitentes encontrados (`gerar.md`, passo 2).
+   - Rode `extrair.py` sobre o `lote-filtrado.zip`, mostre o escopo (o que o filtro tirou, arquivos, período, grupos, o que o motor não atende, o `parametros.json`) e **siga sem esperar confirmação**, salvo os bloqueios de `gerar.md`, passo 3.
    - Rode `mapa.py`, `gerar.py`, `consultar.py resumo` e `consultar.py fiscal`.
-   - Entregue: resumo curto na conversa, onde estão a planilha, o mapa e o `pendencias-para-o-fiscal.md`, e os avisos dos padrões provisórios que pesaram.
+   - Entregue: resumo curto na conversa, onde estão o lote filtrado, a planilha, o mapa e o `pendencias-para-o-fiscal.md`, os avisos dos padrões provisórios que pesaram e o que ficou faltando (código da filial, por exemplo).
 2. **Pendências para o Fiscal**: o que o arquivo traz e como apresentá-lo, em `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/pendencias.md"`.
 3. **Explicar** uma pendência, célula ou item: `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/explicar.md"`. Usa `consultar.py`, `localizar.py` e o cofre, a partir de `"${CLAUDE_PLUGIN_ROOT}/conhecimento/00-inicio/como-usar-o-cofre.md"`.
-4. **Revisar** uma planilha pronta: `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/revisar.md"`. Devolve só erros e ajustes, sem reescrever a tabela.
+4. **Revisar** uma planilha pronta: `"${CLAUDE_PLUGIN_ROOT}/skills/mapeamento/referencia/revisar.md"`. Também começa pelo `filtrar.py`, e a conferência usa o lote filtrado. Devolve só erros e ajustes, sem reescrever a tabela.
 
 ## O que o motor não faz (diga no escopo e na entrega)
 
 - **Notas de compra** (emitidas por fornecedor): entram no mapa e em `geracao/candidatos_terceiros.json`, mas não geram linhas de ENTRADA na planilha. O CFOP de entrada é interno do cliente e não vem no XML.
 - **CT-e**: só no inventário e no mapa (`mapa/mapa-cte.tsv`); não gera linha na planilha.
-- **NFS-e**: o motor não lê. Diga quantos arquivos ficaram de fora.
-- **Outra filial**: notas de outro CNPJ entram na extração e fazem o `gerar.py` parar com código 4, sem planilha. Por isso a skill pede um lote por filial e não roda `gerar.py` nem `consultar.py` num lote assim (`gerar.md`, passo 3).
+- **NFS-e**: o motor não lê; o filtro as deixa de fora. Diga quantos arquivos são.
+- **Outra filial**: notas em que o CNPJ não é emitente nem destinatário saem no `filtrar.py` e não entram na planilha nem no mapa. Diga quantas e de quais emitentes (`filtro.json`). Para outra filial, outra execução, com o CNPJ dela.
 
 Nenhum desses casos é apresentado como planilha completa.

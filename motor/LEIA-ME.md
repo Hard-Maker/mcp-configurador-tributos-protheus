@@ -9,7 +9,8 @@ O método que os scripts implementam está em `conhecimento/50-metodo/`.
 Rodar na raiz do repositório. `<exec>` é a pasta de execução do cliente, em `clientes/<cliente>/execucao`.
 
 ```text
-python3 -I motor/extrair.py <zip-ou-pasta-de-xml> <cnpj-da-filial> <exec>
+python3 -I motor/filtrar.py <zip-ou-pasta-de-xml> <cnpj-da-filial> <exec>
+python3 -I motor/extrair.py <exec>/lote-filtrado.zip <cnpj-da-filial> <exec>
 python3 -I motor/planilha.py <planilha.xlsx> <exec>/planilha
 python3 -I motor/conferir.py <exec> [--planilha <pasta>] [--piloto CFOP:UF_ORIGEM:UF_DESTINO]
 python3 -I motor/retrospectiva.py <exec> <data-de-corte AAAA-MM-DD> [--recorte-cst CFOP:UF_ORIGEM:UF_DESTINO]
@@ -24,6 +25,8 @@ python3 -I motor/consultar.py fiscal <exec> [--saida <pasta>] [--perguntas <arqu
 python3 -I motor/consultar.py revisao <exec>
 ```
 
+`filtrar.py` vem primeiro: separa do lote só as notas em que o CNPJ da filial é emitente ou destinatário (mais os CT-e em que a filial é parte e os eventos dessas notas) e grava `<exec>/lote-filtrado.zip`, sem alterar o lote original. Os outros scripts leem o lote filtrado; o `extrair.py` ainda aceita o lote original, mas aí as notas de outra filial entram com sentido REVISAR e o `gerar.py` para com código 4.
+
 `extrair.py` e `mapa.py` bastam para gerar o mapa tributário de um lote. `extrair.py` e `gerar.py` bastam para gerar a planilha de mapeamento preenchida. `planilha.py`, `conferir.py` e `retrospectiva.py` servem para comparar o lote com uma planilha já preenchida, inclusive a que o `gerar.py` produziu.
 
 `consultar.py` só lê as saídas de uma execução, sem precisar abrir os arquivos inteiros. Depois do `gerar.py`: `resumo` mostra o que foi gerado, `pendencias`, `estado` e `itens` respondem sobre uma pendência ou uma célula, e `fiscal` grava `<exec>/pendencias-para-o-fiscal.md`, o arquivo que o analista leva ao Fiscal do cliente. Depois de `extrair.py`, `planilha.py` e `conferir.py`, numa pasta de execução só da revisão, `revisao` grava `<exec>/revisao.md`, com os erros e os ajustes. É o que a skill do plugin usa; ver "Instalar a skill" no `README.md`.
@@ -32,7 +35,8 @@ python3 -I motor/consultar.py revisao <exec>
 
 | Script | Entrada | Saída | Método |
 | --- | --- | --- | --- |
-| `extrair.py` | ZIP ou pasta com XMLs; CNPJ da filial | `itens.jsonl` (um item por linha), `inventario.json`, `resumo.json`, `cte.jsonl` | `leitura-do-xml` |
+| `filtrar.py` | ZIP ou pasta com XMLs; CNPJ da filial | `lote-filtrado.zip` (só os XMLs da filial, nome e conteúdo como no lote), `filtro.json` (contagens e emitentes do que saiu), `filtro-entradas.jsonl` (a decisão de cada entrada). Código 3: nenhum documento da filial | `leitura-do-xml` |
+| `extrair.py` | ZIP ou pasta com XMLs (o lote filtrado); CNPJ da filial | `itens.jsonl` (um item por linha), `inventario.json`, `resumo.json`, `cte.jsonl` | `leitura-do-xml` |
 | `localizar.py` | Referência de um item ("Z0252 / 2") | O documento e o item, para conferência | `leitura-do-xml` |
 | `planilha.py` | Planilha de mapeamento `.xlsx` | `layout.json`, `jornada.json`, `regras_ncm.json`, `listas.json`, `csts.json`, `iss.json` | `40-planilha-modelo` |
 | `conferir.py` | Pasta de execução com `itens.jsonl` e `planilha/` | `conferencia/`: `ncm.json`, `extras.json`, `jornada.json`, `sem_linha.json`, `vinculos.jsonl`, `tributos.json`, `vinculos_tributos.jsonl`, `piloto.jsonl`, `comparacao.json` | `reconstrucao-de-aliquotas-por-ncm`, `triagem-da-jornada`, `memoria-de-calculo` |
@@ -58,6 +62,7 @@ O formato de `itens.jsonl` está em `ESQUEMA.md`. O dicionário das colunas da p
 ## Testes
 
 ```text
+python3 -I motor/testes/test_filtrar.py
 python3 -I motor/testes/test_extrair.py
 python3 -I motor/testes/test_planilha.py
 python3 -I motor/testes/test_conferir.py
