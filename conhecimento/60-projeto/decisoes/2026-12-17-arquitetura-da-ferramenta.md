@@ -5,8 +5,8 @@ escopo: geral
 release: "12.1.2510"
 estado: rascunho
 revisao: 2026-12-18
-situacao: proposta
-aprovado_por:
+situacao: aprovada
+aprovado_por: Sergio Artero (18/12/2026)
 fontes:
   - "Leitura dos fontes: [[importacao-em-massa]], [[simulador-rotas-rest]], [[simulador-como-validador]], [[api-rest-perfis]]"
   - "Resultado da reanálise do piloto de ICMS (dezembro de 2026)"

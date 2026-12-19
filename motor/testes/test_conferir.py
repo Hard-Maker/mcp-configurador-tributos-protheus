@@ -168,8 +168,8 @@ class Perfis(unittest.TestCase):
         self.assertEqual(f("Todos exceto NCMs com redução")["modo"], "EXCETO")
         self.assertEqual(f("ORIGEM 1 e NCMs: 11111111")["orig"], ["1"])
         self.assertEqual(f("ORIGEM 1, 2, 6 e 7")["orig"], ["1", "2", "6", "7"])
-        p = f("Nos XMLs, produtos 23971, 26893 e 39049 — VALIDAR PERFIL SEPARADOR")
-        self.assertEqual((p["modo"], p["produtos"], p["validar"]), ("PRODUTOS", ["23971", "26893", "39049"], True))
+        p = f("Nos XMLs, produtos 10001, 10002 e 10003 — VALIDAR PERFIL SEPARADOR")
+        self.assertEqual((p["modo"], p["produtos"], p["validar"]), ("PRODUTOS", ["10001", "10002", "10003"], True))
 
     def test_perfil_de_participante(self):
         f = conferir.analisar_perfil_participante
