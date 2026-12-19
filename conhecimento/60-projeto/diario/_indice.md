@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-19
 fontes: []
 tags: [indice, projeto]
 ---
@@ -16,6 +16,7 @@ Um arquivo por dia de trabalho, do mais recente para o mais antigo.
 
 | Dia | Resumo |
 | --- | --- |
+| [[2026-12-19]] | Skill portátil como plugin do Claude Code, `consultar.py`, testes e documentação; três limites do motor anotados. |
 | [[2026-12-18]] | Frentes concluídas, motor de conferência e mapa, reanálise do piloto, proposta de arquitetura. |
 | [[2026-12-17]] | Abertura do projeto, plano aprovado, estrutura do cofre e método. |
 

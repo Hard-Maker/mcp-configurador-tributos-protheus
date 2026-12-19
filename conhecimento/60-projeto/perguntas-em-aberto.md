@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-19
 fontes: []
 tags: [projeto, perguntas]
 ---
@@ -19,11 +19,12 @@ Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira
 | # | Pergunta | Por que importa |
 | --- | --- | --- |
 | P1 | O modelo em branco da planilha traz nome de cliente no nome da primeira aba e nos metadados do arquivo. Pode ser versionado assim, ou entra uma cópia limpa? | O repositório não deve ter dado de cliente. Ver [[estrutura-da-planilha-modelo]]. |
-| P2 | Qual porta construir primeiro: skill ou servidor MCP? Quais assistentes a equipe usa? | Define a etapa 8 do [[roteiro]]. Ver [[2026-12-17-arquitetura-da-ferramenta]]. |
+| P2 | A skill para o Claude Code está construída. A equipe usa outros assistentes que justifiquem o servidor MCP? O conector de ERP que a equipe já usa pode publicar estas ferramentas? | Define a segunda porta da etapa 8 do [[roteiro]]. Ver [[2026-12-17-arquitetura-da-ferramenta]] e [[2026-12-19-skill-como-plugin-do-claude-code]]. |
 | P3 | O TDN recusou leitura automática. Há exportação das páginas, ou acesso autenticado, para conferir as notas de `10-conceitos-tdn`? | Essas notas vêm de trechos de busca, não de páginas lidas inteiras. Ver [[10-conceitos-tdn/_indice\|índice dos conceitos]]. |
 | P4 | Há ambiente de homologação com o Configurador ativo para testar no simulador? | Várias afirmações sobre o motor vêm só de leitura de código. |
 | P5 | A planilha gerada deve trazer a lista de produtos de cada perfil, ou só a regra (por NCM) para montá-la no facilitador? | O ERP casa perfil de produto por código de produto. Ver [[fisa166]] e [[fisa171]]. |
 | P6 | A planilha modelo não tem coluna de vigência inicial, que o cadastro exige. Acrescentar ao modelo? | Ver [[vigencia-historico-e-bloqueios]]. |
+| P7 | Os textos das perguntas ao Fiscal em `motor/dados/perguntas.json` e o `pendencias-para-o-fiscal.md` de um lote estão bons para levar ao cliente? | Travam a primeira versão da skill. Ver [[roteiro]], etapa 8. |
 
 ## Sobre o ERP, a confirmar em base ou com a TOTVS
 

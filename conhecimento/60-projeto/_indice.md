@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-19
 fontes: []
 tags: [indice, projeto]
 ---
@@ -27,12 +27,14 @@ tags: [indice, projeto]
 | 17/12/2026 | [[2026-12-17-cofre-obsidian-como-base-e-memoria]] | Vigente |
 | 17/12/2026 | [[2026-12-17-fontes-totvs-descrever-sem-copiar]] | Vigente |
 | 17/12/2026 | [[2026-12-17-motor-em-python-com-biblioteca-padrao]] | Vigente |
-| 18/12/2026 | [[2026-12-17-arquitetura-da-ferramenta]] | Proposta |
+| 18/12/2026 | [[2026-12-17-arquitetura-da-ferramenta]] | Aprovada em 18/12/2026 |
+| 19/12/2026 | [[2026-12-19-skill-como-plugin-do-claude-code]] | Vigente, aprovada em 19/12/2026 |
 
 ## Diário
 
 - [[2026-12-17]]
 - [[2026-12-18]]
+- [[2026-12-19]]
 
 ## Fontes
 

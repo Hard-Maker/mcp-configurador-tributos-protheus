@@ -1,0 +1,14 @@
+{
+  "name": "configurador-tributos-protheus",
+  "owner": {
+    "name": "Sergio Artero"
+  },
+  "description": "Catálogo do configurador de tributos do Protheus, com um plugin e uma skill.",
+  "plugins": [
+    {
+      "name": "configurador-tributos",
+      "source": "./",
+      "description": "Configurador de tributos do Protheus: lê os XMLs do cliente, aponta as pendências e gera a planilha de configuração fiscal."
+    }
+  ]
+}

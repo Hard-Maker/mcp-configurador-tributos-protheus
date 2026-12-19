@@ -1,0 +1,218 @@
+{
+  "versao": 1,
+  "descricao": "Perguntas ao Fiscal do cliente, em linguagem do Fiscal, para motor/consultar.py fiscal. Sem dado de cliente. tipos: um texto por tipo de pendência de pendencias.tsv (titulo, pergunta e o que a resposta muda na planilha). campo_fiscal: um texto por coluna da planilha para as pendências CAMPO_FISCAL; a chave é a letra da coluna da Jornada Unificada (\"AG\") ou, para a aba Regras por NCM, \"regras_ncm!\" e a letra (\"regras_ncm!D\"). Coluna sem texto aqui usa a pergunta do motor. Os textos partem das perguntas de motor/gerar.py e de motor/dados/campos.json e esperam a revisão do Sergio.",
+  "tipos": {
+    "CADASTRO": {
+      "titulo": "Códigos do cadastro do cliente",
+      "pergunta": "Qual é o código cadastrado para cada item abaixo: o código da filial para o CNPJ do lote e o código da regra de escrituração de cada tributo e CST?",
+      "impacto": "Preenche as colunas FILIAL e Código da Escrituração, que ficam em branco enquanto não houver código. O método só usa código que já existe no cadastro e não cria código."
+    },
+    "PERFIL_UF": {
+      "titulo": "Perfil de UF de origem e destino",
+      "pergunta": "Qual perfil de origem e destino (UF) vale para estas linhas? Nenhum perfil da lista da planilha cobre os pares de UF observados nos XMLs, ou a UF da filial não aparece nos perfis da lista.",
+      "impacto": "Preenche a coluna ORIGEM_DESTINO(UF), que fica em branco nestas linhas."
+    },
+    "DIFERIMENTO": {
+      "titulo": "Memória de cálculo com diferimento",
+      "pergunta": "O XML traz diferimento nestas linhas. Qual é a memória de cálculo (fórmula do valor do tributo) que deve valer com o diferimento?",
+      "impacto": "Preenche a coluna Memória Cálculo (Fórmula). Sem a resposta a coluna fica em branco, em vez da fórmula padrão (Base * Alíquota)."
+    },
+    "PARCELA_REDUZIDA": {
+      "titulo": "Incidência da parcela reduzida da base",
+      "pergunta": "Estas linhas têm redução de base de cálculo no XML. Como a parcela reduzida deve ser escriturada: como isento ou como outros?",
+      "impacto": "Preenche as colunas Incidência Parc. Red. e Incidência Parc. Red. (DEVOLUÇÃO), que ficam em branco. O método não deduz a incidência do percentual de redução."
+    },
+    "CST_DEVOLUCAO": {
+      "titulo": "CST de devolução",
+      "pergunta": "Qual CST deve ser usado na devolução destas operações? O método não copia o CST da operação original.",
+      "impacto": "Preenche a coluna CST (Devolução), que fica em branco, e com ela a descrição do CST de devolução, que a planilha calcula a partir dessa coluna."
+    },
+    "MEMORIA_MISTA": {
+      "titulo": "Base de cálculo do ICMS com e sem IPI",
+      "pergunta": "No mesmo perfil, parte dos itens traz o IPI na base de cálculo do ICMS e parte não traz. Qual critério separa os dois casos, ou qual fórmula de base deve valer para todos?",
+      "impacto": "Preenche a coluna BASE DE CALCULO (MEMORIA), que fica em branco nestas linhas."
+    },
+    "ALIQUOTA_AUSENTE": {
+      "titulo": "Alíquota ausente no XML",
+      "pergunta": "A alíquota não vem no XML destes itens. Como a alíquota deve ser determinada: alíquota zero, percentual fixo ou regra por NCM?",
+      "impacto": "Preenche a coluna ALIQUOTA, que fica em branco. Tag ausente no XML não é alíquota zero: o método sugere alíquota zero, mas só o Fiscal confirma."
+    },
+    "ALIQUOTA_UNIDADE": {
+      "titulo": "Tributo cobrado por unidade (pauta)",
+      "pergunta": "O XML traz o tributo como valor por unidade, não como percentual. Qual é a regra de alíquota por unidade e o valor que devem valer?",
+      "impacto": "Preenche a coluna ALIQUOTA, que fica em branco. Tributo por unidade não é alíquota zero, e o método não sugere valor."
+    },
+    "LISTA_PRODUTOS_LONGA": {
+      "titulo": "Lista de produtos longa demais para a célula",
+      "pergunta": "A lista de produtos desta regra não cabe numa célula da planilha. Qual é a lista de produtos confirmada para o perfil e o código do perfil de produto no ERP? A lista completa está no arquivo perfis.json da geração.",
+      "impacto": "Preenche a coluna PRODUTO, que fica em branco nestas linhas."
+    },
+    "CAMPO_FISCAL": {
+      "titulo": "Campos que só o Fiscal define",
+      "pergunta": "Cada coluna abaixo traz a sua pergunta. O XML não permite decidir estes campos.",
+      "impacto": "Preenche as colunas indicadas, que ficam em branco (estado P) até a resposta do Fiscal."
+    },
+    "DEVOLUCAO": {
+      "titulo": "Devoluções: com ou sem vínculo à nota original",
+      "pergunta": "Estas linhas têm itens de devolução. A devolução é lançada com vínculo à nota original? No Protheus, quando a devolução é lançada com vínculo ao item da nota original, o cálculo carrega os tributos da nota original e a linha de devolução é desnecessária; a regra só atua em devolução lançada sem item de origem.",
+      "impacto": "Decide se estas linhas de devolução ficam na planilha. Nelas, o perfil de UF e a alíquota lidos do XML passam a S (sugerido), a confirmar."
+    },
+    "CONFLITO_ALIQUOTA_NCM": {
+      "titulo": "Mesma NCM com alíquotas diferentes",
+      "pergunta": "Para a mesma NCM, tributo, par de UF, origem da mercadoria e sentido, os XMLs trazem alíquotas diferentes e nenhum campo do XML separa os casos. Qual alíquota vale?",
+      "impacto": "Define a linha que fica na aba Regras por NCM. Enquanto isso, a aba mantém todas as alíquotas observadas, como alternativas."
+    },
+    "CONFLITO_CIU": {
+      "titulo": "Entrada e saída com alíquotas diferentes na mesma NCM",
+      "pergunta": "Para a mesma NCM, tributo, par de UF e origem, a alíquota da entrada é diferente da alíquota da saída. O cadastro da regra adicional por NCM (CIU) não distingue entrada de saída, e as linhas conflitam. Qual alíquota vale?",
+      "impacto": "Define qual linha da aba Regras por NCM vale no cadastro. Hoje a aba mantém as linhas de entrada e de saída."
+    },
+    "NCM_SEM_REGRA": {
+      "titulo": "Alíquota por NCM sem linha na aba Regras por NCM",
+      "pergunta": "Nestes itens a alíquota está no XML e a linha da Jornada manda buscá-la por NCM, mas a aba Regras por NCM não tem a NCM com essa alíquota para o mesmo par de UF e origem. A linha deve ser incluída na aba, ou a regra deve ser separada?",
+      "impacto": "Inclui a linha na aba Regras por NCM ou separa a regra na Jornada. Itens de NFC-e ficam fora do recorte da aba, por isso podem aparecer aqui."
+    },
+    "PERFIL_INSEPARAVEL": {
+      "titulo": "Produto com mais de um tratamento na mesma operação",
+      "pergunta": "Na mesma operação (tributo, sentido e CFOP), o mesmo produto aparece com tratamentos tributários diferentes e nenhum perfil de produto os separa. Qual critério separa os casos (participante, tipo de operação ou vigência), ou a nota deve ser corrigida?",
+      "impacto": "Sem a resposta, estes produtos não entram em nenhuma linha da Jornada para a operação: o método não escolhe um tratamento por conta própria."
+    },
+    "TERCEIROS_CFOP_INTERNO": {
+      "titulo": "Notas de terceiros: CFOP de entrada e código interno",
+      "pergunta": "As notas de terceiros trazem o CFOP do fornecedor, não o CFOP de entrada da empresa. Qual é o CFOP de entrada e o código interno do produto de cada caso?",
+      "impacto": "Permite gerar as linhas de ENTRADA na Jornada. Sem a resposta, os itens de terceiros não geram linha: ficam listados em candidatos_terceiros.json, na geração."
+    },
+    "ISS_RETENCOES": {
+      "titulo": "ISS e retenções (serviço tomado)",
+      "pergunta": "ISS e retenções (PIS, COFINS, CSLL, IR e INSS) não vêm nas NF-e deste lote. Quais linhas de serviço tomado devem entrar na planilha?",
+      "impacto": "Acrescenta à Jornada as linhas de ISS e retenções, que o método não gera porque o XML do lote não traz a informação."
+    },
+    "VIGENCIA": {
+      "titulo": "Vigência inicial das regras",
+      "pergunta": "Qual é a vigência inicial das regras desta planilha? A Jornada Unificada não tem coluna de vigência.",
+      "impacto": "Não muda nenhuma célula. A resposta acompanha o aceite das regras, que registra quem aprovou e a vigência."
+    }
+  },
+  "campo_fiscal": {
+    "C": {
+      "titulo": "Código da regra",
+      "pergunta": "Qual é o código, no Configurador de Tributos, de cada regra que já existe no cadastro? Regra ainda não criada fica sem código."
+    },
+    "F": {
+      "titulo": "CFOP",
+      "pergunta": "O CFOP não é numérico no XML. Qual é o CFOP correto da operação?"
+    },
+    "G": {
+      "titulo": "Descrição da operação",
+      "pergunta": "Qual é a descrição oficial da operação de cada CFOP listado? A natureza da operação da nota (natOp) não serve, porque pode abranger CFOPs diferentes."
+    },
+    "I": {
+      "titulo": "Base de cálculo (memória)",
+      "pergunta": "Qual é a composição da base de cálculo (parcelas somadas e deduzidas)? O XML não demonstra uma fórmula única."
+    },
+    "K": {
+      "titulo": "Alíquota",
+      "pergunta": "O XML não informa a alíquota deste tributo. Como ela deve ser determinada: regra por NCM, alíquota zero ou percentual fixo?"
+    },
+    "M": {
+      "titulo": "Majoração",
+      "pergunta": "Qual é o percentual de majoração da alíquota, pela regra de majoração e sua vigência? Não se deduz da alíquota do XML."
+    },
+    "O": {
+      "titulo": "Fato gerador",
+      "pergunta": "Qual é o fato gerador da regra financeira: competência (emissão) ou caixa (pagamento)?"
+    },
+    "P": {
+      "titulo": "Carteira",
+      "pergunta": "A regra financeira vale para qual carteira: a pagar ou a receber?"
+    },
+    "Q": {
+      "titulo": "Valor do título",
+      "pergunta": "Qual é o efeito do tributo no valor do título: subtrair, somar ou sem ação?"
+    },
+    "R": {
+      "titulo": "Parcelamento",
+      "pergunta": "Como a retenção se distribui nas parcelas ou baixas?"
+    },
+    "S": {
+      "titulo": "Dia de vencimento",
+      "pergunta": "Qual é o dia de vencimento do título do tributo?"
+    },
+    "T": {
+      "titulo": "Base do vencimento",
+      "pergunta": "Qual é a base para contar o vencimento do título do tributo?"
+    },
+    "U": {
+      "titulo": "Tipo de movimento",
+      "pergunta": "Qual é o tipo de movimento do título gerado: abatimento ou impostos?"
+    },
+    "V": {
+      "titulo": "Participante do título",
+      "pergunta": "Quem é o participante do título gerado: fornecedor ou cliente?"
+    },
+    "W": {
+      "titulo": "Fornecedor ou cliente e loja",
+      "pergunta": "Qual é o código e a loja do fornecedor ou cliente do título do tributo?"
+    },
+    "X": {
+      "titulo": "Carteira do título",
+      "pergunta": "Qual é a carteira do título gerado: pagar ou receber?"
+    },
+    "Y": {
+      "titulo": "Natureza",
+      "pergunta": "Qual é a natureza financeira do título?"
+    },
+    "Z": {
+      "titulo": "Tipo do título",
+      "pergunta": "Qual é o tipo do título?"
+    },
+    "AA": {
+      "titulo": "Prefixo do título",
+      "pergunta": "Qual é o prefixo do título?"
+    },
+    "AB": {
+      "titulo": "Cumulatividade",
+      "pergunta": "Qual é a forma de acumular valores para a retenção?"
+    },
+    "AC": {
+      "titulo": "Valor mínimo para reter",
+      "pergunta": "Qual é o valor mínimo para reter?"
+    },
+    "AD": {
+      "titulo": "Período de cumulatividade",
+      "pergunta": "Qual é o período de acumulação da retenção?"
+    },
+    "AF": {
+      "titulo": "Regra de apuração",
+      "pergunta": "Qual é a regra de apuração aprovada: tributo cumulativo ou não cumulativo?"
+    },
+    "AG": {
+      "titulo": "Livro fiscal (incidência)",
+      "pergunta": "Como o tributo é tratado no livro fiscal: tributado, isento, outros ou uma combinação? O CST sozinho não decide."
+    },
+    "AH": {
+      "titulo": "Total da nota e duplicata",
+      "pergunta": "Qual é o efeito do tributo no total da nota e na duplicata, entre as opções da coluna?"
+    },
+    "AQ": {
+      "titulo": "Indicador de operação",
+      "pergunta": "Qual é o indicador de operação da reforma tributária (local de incidência)?"
+    },
+    "regras_ncm!D": {
+      "titulo": "Descrição da NCM",
+      "pergunta": "Qual é a descrição oficial vigente de cada NCM listada? A descrição do produto na nota (xProd) não serve."
+    },
+    "regras_ncm!G": {
+      "titulo": "MVA",
+      "pergunta": "O XML traz mais de um valor de MVA (pMVAST) para a mesma chave, ou nenhum. Qual MVA vale?"
+    },
+    "regras_ncm!H": {
+      "titulo": "Pauta",
+      "pergunta": "Há valor de pauta para alguma NCM desta aba? O XML não informa."
+    },
+    "regras_ncm!I": {
+      "titulo": "Majoração",
+      "pergunta": "Há majoração vigente para alguma combinação desta aba? O XML não informa."
+    }
+  }
+}

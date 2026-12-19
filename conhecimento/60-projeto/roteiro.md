@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-19
 fontes: []
 tags: [projeto, roteiro]
 ---
@@ -14,7 +14,7 @@ tags: [projeto, roteiro]
 
 Etapas e situação. Atualizar ao fim de cada etapa. O detalhe de cada dia está em `60-projeto/diario/`.
 
-| # | Etapa | Entrega | Situação em 18/12/2026 |
+| # | Etapa | Entrega | Situação em 19/12/2026 |
 | --- | --- | --- | --- |
 | 1 | Base de conhecimento | Notas de TDN, FAQs, leitura dos fontes, planilha modelo e método | Escrita, toda em `rascunho`. As notas do TDN vêm de trechos de busca. |
 | 2 | Motor de leitura | `extrair.py`, `localizar.py`, `planilha.py`, com testes | Pronto. |
@@ -22,12 +22,16 @@ Etapas e situação. Atualizar ao fim de cada etapa. O detalhe de cada dia está
 | 4 | Mapa tributário | `mapa.py`: cenários e TSV de 28 colunas | Pronto. Ver [[mapa-tributario-por-cenario]]. |
 | 5 | Reanálise do piloto | Relatório restrito comparando com o levantamento original | Feito. O relatório fica na pasta do cliente, fora do cofre. |
 | 6 | Revisão independente das notas | Afirmações de maior impacto conferidas contra o fonte; notas passam a `revisado` por decisão de uma pessoa | Primeira rodada feita: 17 afirmações, 11 confirmadas, 2 corrigidas, 4 ajustadas. Cerca de 60 das 84 notas de `30-fontes` não foram lidas por inteiro. Ver [[revisao-independente-2026-12-18]]. |
-| 7 | Gerador da planilha | Planilha modelo preenchida a partir dos cenários, com o estado de cada campo | A fazer. É a próxima etapa de construção. |
-| 8 | Portas | Skill portátil; servidor MCP; n8n opcional | A fazer. Proposta em [[2026-12-17-arquitetura-da-ferramenta]]. |
+| 7 | Gerador da planilha | Planilha modelo preenchida a partir dos cenários, com o estado de cada campo | Construído e aceito no piloto em 18/12/2026: `gerar.py` e `xlsx.py`, 78 testes novos, revisão adversarial com 11 achados corrigidos. Especificação em `motor/ESPECIFICACAO-GERAR.md`. Falta abrir a planilha gerada no Excel e as decisões do Sergio sobre os padrões provisórios. |
+| 8 | Portas | Skill portátil; servidor MCP; n8n opcional | Skill portátil construída em 19/12/2026, como plugin do Claude Code: [[2026-12-19-skill-como-plugin-do-claude-code]]; especificação em `docs/especificacoes/2026-12-19-skill-portatil.md`. Provada com um lote fictício, fora do repositório; faltam a instalação a partir do GitHub, a rodada com o lote do piloto e a revisão do Sergio nos textos ao Fiscal. Servidor MCP e n8n: a fazer. Arquitetura aprovada em 18/12/2026: [[2026-12-17-arquitetura-da-ferramenta]]. |
 | 9 | Validação independente | Rodar em outro período ou outro cliente, sem ajustar o método | A fazer. Ver [[validacao-independente]]. |
 | 10 | Teste no ERP | Regras cadastradas em teste, conferidas pelo simulador | Depende de ambiente de homologação. Ver [[simulador-como-validador]]. |
 
-## O que a etapa 7 precisa resolver
+## Como a etapa 7 resolveu cada ponto
+
+O detalhe está em `motor/ESPECIFICACAO-GERAR.md`. Em resumo: uma linha por tributo, sentido e CFOP; com mais de um tratamento na operação, cada linha leva a lista dos produtos exclusivos daquele tratamento; produto com dois tratamentos (ou que aparece com e sem o tributo) não entra em linha e vira pendência `PERFIL_INSEPARAVEL`; o gerador confere que nenhum item cai em duas linhas antes de gravar; o `.xlsx` sai de uma cópia do modelo, com fórmulas, validações e tabelas ajustadas, e é relido antes de ser entregue.
+
+Os pontos de partida eram:
 
 - De cenário para linha da Jornada: uma linha por tributo e por combinação de perfis. Ver [[da-planilha-ao-cadastro]] e [[dicionario-jornada-unificada]].
 - Perfil de produto: o ERP casa por código de produto, não por NCM. A planilha gerada precisa levar a lista de produtos de cada perfil, ou a regra para montá-la. Ver [[fisa166]].
@@ -35,6 +39,23 @@ Etapas e situação. Atualizar ao fim de cada etapa. O detalhe de cada dia está
 - Sobreposição: o motor do ERP calcula todas as regras que enquadram. O gerador deve garantir perfis que não se sobrepõem. Ver [[enquadramento-de-regras]].
 - Campos que o XML não informa (financeiro, escrituração, livro) saem como pendentes do Fiscal.
 - Gravar `.xlsx` preservando fórmulas, validações e tabelas. Ver [[cuidados-para-gerar-a-planilha]].
+
+## Como a etapa 8 ficou
+
+A skill é o plugin `configurador-tributos`, com a skill `mapeamento` e o script novo `motor/consultar.py`. O que falta para a primeira versão chegar aos analistas:
+
+- O Sergio revisar os textos de `motor/dados/perguntas.json` e o `pendencias-para-o-fiscal.md` de um lote.
+- Rodar a skill com o lote do piloto, na pasta do cliente.
+- Instalar a partir de um catálogo local, com um lote fictício, usando um `git clone` novo numa pasta temporária como catálogo. Nunca `/plugin marketplace add` na cópia de trabalho: com `"source": "./"`, o `clientes/` (não versionado) iria para o cache do plugin.
+- Instalar pelo catálogo do GitHub numa segunda máquina ou conta, de preferência em Windows nativo, com um ciclo de atualização: subir a `version`, atualizar e conferir a versão.
+
+Limites do motor achados ao construir a skill. A etapa 8 não mexe nos scripts existentes, então ficam aqui, a fazer:
+
+| # | Limite | Hoje |
+| --- | --- | --- |
+| 1 | Lote com notas próprias de outra filial (outro CNPJ): o `gerar.py` sai com código 4, porque a linha REVISAR da aba NCM cai fora de `tbListaEntradaSaida`. | A skill pede um lote por filial. |
+| 2 | Nome de cliente com mais de 11 caracteres: o `gerar.py` sai com código 2, porque com " - Jornada Unificada" o nome da aba passa de 31 caracteres. | A skill pede um nome curto. |
+| 3 | A revisão de uma planilha gerada pelo motor marca `LINHA_SEM_ITEM` nas linhas de NFC-e, porque o `conferir.py` deixa a NFC-e de fora. | O `revisao.md` lista a NFC-e entre o que não foi conferido, mas a linha de NFC-e aparece também como ajuste a verificar. |
 
 ## Notas citadas e ainda não escritas
 

@@ -10,7 +10,8 @@ Release de referência: 12.1.2510.
 | --- | --- |
 | `conhecimento/` | Cofre do Obsidian: conceitos do TDN, FAQs da Central TOTVS, leitura dos fontes da release, dicionário da planilha modelo, método de análise e memória do projeto. Comece por `conhecimento/00-inicio/inicio.md`. |
 | `motor/` | Scripts em Python, só biblioteca padrão, com testes. Ver `motor/LEIA-ME.md`. |
-| `docs/` | Planilha modelo de mapeamento. |
+| `skills/` e `.claude-plugin/` | A skill `mapeamento` e o catálogo do plugin do Claude Code. Ver "Instalar a skill". |
+| `docs/` | Planilha modelo de mapeamento e especificações (`docs/especificacoes/`). |
 | `clientes/` | **Fora do git.** Insumos, execuções e relatórios de cada cliente. |
 
 ## Como usar
@@ -24,7 +25,47 @@ python3 -I motor/extrair.py <zip-ou-pasta-de-xml> <cnpj-da-filial> clientes/<cli
 python3 -I motor/mapa.py clientes/<cliente>/execucao
 ```
 
-Comparar o lote com uma planilha já preenchida: ver `motor/LEIA-ME.md`.
+Gerar a planilha de mapeamento preenchida (pede `clientes/<cliente>/execucao/parametros.json` com o nome do cliente e o código da filial):
+
+```text
+python3 -I motor/gerar.py clientes/<cliente>/execucao
+```
+
+A planilha sai em `clientes/<cliente>/execucao/geracao/`, junto com o estado de cada célula (observado, sugerido ou pendente) e a lista de pendências para o Fiscal. Comparar o lote com uma planilha já preenchida: ver `motor/LEIA-ME.md`.
+
+## Instalar a skill
+
+A skill `mapeamento` roda o motor dentro do Claude Code, em qualquer pasta da sua máquina: você aponta os XMLs de uma filial e ela monta a planilha de mapeamento, o mapa tributário e o arquivo de pendências para levar ao Fiscal do cliente. Ela vem num plugin do Claude Code, e este repositório é o catálogo.
+
+**O que precisa ter:** Claude Code, Python 3.10 ou superior (`python3`, `python` ou `py -3`) e acesso ao repositório privado no GitHub.
+
+**1. Credencial do GitHub.** O Claude Code baixa o plugin com o git da sua máquina, e o git tem de conseguir clonar o repositório sem fazer pergunta. Use uma destas:
+
+- `gh auth login`, e depois `gh auth setup-git`;
+- chave SSH cadastrada no GitHub, sem senha ou carregada no ssh-agent (para o git não pedir a senha), com o `github.com` já nos hosts conhecidos: rode `ssh -T git@github.com` uma vez e aceite a pergunta.
+
+**2. Instalar, uma vez.** No Claude Code:
+
+```text
+/plugin marketplace add Hard-Maker/mcp-configurador-tributos-protheus
+/plugin install configurador-tributos@configurador-tributos-protheus
+```
+
+Esta instalação pelo GitHub ainda não foi exercitada de ponta a ponta: a skill foi provada com um lote fictício, a partir de uma pasta local do plugin. Se algo falhar, avise o Sergio.
+
+**3. Usar.** Abra o Claude Code numa pasta de trabalho do cliente, **fora deste repositório**, e peça o que precisa, por exemplo "monta a planilha deste lote" ou `/configurador-tributos:mapeamento`. A skill pede o lote (ZIP ou pasta de XMLs), o CNPJ da filial, o nome curto do cliente e o código da filial, mostra o escopo e espera a sua confirmação antes de rodar. Tudo o que ela grava fica na pasta de trabalho: a geração em `execucao-AAAA-MM-DD-<rótulo>/` (a planilha, o mapa e o `pendencias-para-o-fiscal.md`) e a revisão de uma planilha já preenchida em `revisao-AAAA-MM-DD-<rótulo>/` (o `revisao.md`, só com erros e ajustes). Ela também explica uma pendência com o trecho do XML. Se a pasta de trabalho estiver dentro de um repositório git em que não está ignorada, ela avisa e pede confirmação, para dado de cliente não ir parar no git.
+
+**Atualizar.** A atualização automática vem desligada por padrão em catálogos de terceiros, como este. Para atualizar o plugin instalado à mão, use uma destas:
+
+- no terminal: `claude plugin update configurador-tributos@configurador-tributos-protheus`;
+- no Claude Code, `/plugin`, aba Installed, Update now;
+- no Claude Code, `/plugin`, aba Marketplaces, Update marketplace (atualiza também os plugins instalados).
+
+Depois rode `/reload-plugins` e confira a versão em `/plugin`. O comando `/plugin marketplace update configurador-tributos-protheus`, sozinho, só renova a lista do catálogo: não atualiza o plugin instalado.
+
+Para ligar a atualização automática, abra `/plugin`, vá em Marketplaces e ative-a para `configurador-tributos-protheus`.
+
+**Para quem mantém o repositório.** Aumente `version` em `.claude-plugin/plugin.json` a cada mudança que precise chegar aos analistas: sem isso, quem já instalou não recebe a mudança. Depois de subir a versão, atualize como acima e confira que `/plugin` mostra a nova. Para conferir o plugin antes de publicar, rode `claude plugin validate .` na raiz do repositório.
 
 ## Regras do projeto
 
@@ -35,4 +76,4 @@ Comparar o lote com uma planilha já preenchida: ver `motor/LEIA-ME.md`.
 
 ## Situação
 
-Em 18/12/2026: base de conhecimento escrita e em rascunho, motor de leitura, conferência e mapa prontos, reanálise do piloto feita. Próxima etapa: gerador da planilha preenchida. Ver `conhecimento/60-projeto/roteiro.md`.
+Em 19/12/2026: base de conhecimento escrita e em rascunho; motor de leitura, conferência, mapa e gerador prontos; reanálise do piloto feita; skill portátil (plugin do Claude Code) construída e provada com um lote fictício. Falta instalar a partir do GitHub, rodar o lote do piloto e o Sergio revisar os textos das perguntas ao Fiscal. Ver `conhecimento/60-projeto/roteiro.md`.

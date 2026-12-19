@@ -15,9 +15,18 @@ python3 -I motor/conferir.py <exec> [--planilha <pasta>] [--piloto CFOP:UF_ORIGE
 python3 -I motor/retrospectiva.py <exec> <data-de-corte AAAA-MM-DD> [--recorte-cst CFOP:UF_ORIGEM:UF_DESTINO]
 python3 -I motor/mapa.py <exec> [--uf percurso|detalhada]
 python3 -I motor/localizar.py <zip-ou-pasta-de-xml> "Z0252 / 2" [--inventario <exec>/inventario.json] [--xml]
+python3 -I motor/gerar.py <exec> [--modelo <modelo.xlsx>] [--parametros <arquivo>] [--saida <pasta>] [--substituir] [--sem-difal]
+python3 -I motor/consultar.py resumo <exec> [--saida <pasta>]
+python3 -I motor/consultar.py pendencias <exec> [--saida <pasta>] [--tipo T] [--tributo T] [--coluna C] [--cfop N] [--limite 20] [--json]
+python3 -I motor/consultar.py estado <exec> [--saida <pasta>] (--celula <aba>!<célula> | --linha <id>) [--json]
+python3 -I motor/consultar.py itens <exec> [--saida <pasta>] --pendencia <id> [--json]
+python3 -I motor/consultar.py fiscal <exec> [--saida <pasta>] [--perguntas <arquivo>]
+python3 -I motor/consultar.py revisao <exec>
 ```
 
-`extrair.py` e `mapa.py` bastam para gerar o mapa tributário de um lote. `planilha.py`, `conferir.py` e `retrospectiva.py` servem para comparar o lote com uma planilha já preenchida.
+`extrair.py` e `mapa.py` bastam para gerar o mapa tributário de um lote. `extrair.py` e `gerar.py` bastam para gerar a planilha de mapeamento preenchida. `planilha.py`, `conferir.py` e `retrospectiva.py` servem para comparar o lote com uma planilha já preenchida, inclusive a que o `gerar.py` produziu.
+
+`consultar.py` só lê as saídas de uma execução, sem precisar abrir os arquivos inteiros. Depois do `gerar.py`: `resumo` mostra o que foi gerado, `pendencias`, `estado` e `itens` respondem sobre uma pendência ou uma célula, e `fiscal` grava `<exec>/pendencias-para-o-fiscal.md`, o arquivo que o analista leva ao Fiscal do cliente. Depois de `extrair.py`, `planilha.py` e `conferir.py`, numa pasta de execução só da revisão, `revisao` grava `<exec>/revisao.md`, com os erros e os ajustes. É o que a skill do plugin usa; ver "Instalar a skill" no `README.md`.
 
 ## O que cada script faz
 
@@ -29,9 +38,12 @@ python3 -I motor/localizar.py <zip-ou-pasta-de-xml> "Z0252 / 2" [--inventario <e
 | `conferir.py` | Pasta de execução com `itens.jsonl` e `planilha/` | `conferencia/`: `ncm.json`, `extras.json`, `jornada.json`, `sem_linha.json`, `vinculos.jsonl`, `tributos.json`, `vinculos_tributos.jsonl`, `piloto.jsonl`, `comparacao.json` | `reconstrucao-de-aliquotas-por-ncm`, `triagem-da-jornada`, `memoria-de-calculo` |
 | `retrospectiva.py` | Pasta de execução e data de corte | `retrospectiva.json` | `retrospectiva-temporal` |
 | `mapa.py` | Pasta de execução | `mapa/`: `cenarios.json`, `mapa-<tipo>.tsv` (28 colunas), `resumo.json` | `criterios-de-cenario`, `mapa-tributario-por-cenario` |
+| `gerar.py` | Pasta de execução com `itens.jsonl`; modelo em `docs/`; `parametros.json` com o nome do cliente e o código da filial | `geracao/`: a planilha `.xlsx` preenchida, `linhas.json`, `estado.jsonl`, `pendencias.tsv`, `perfis.json`, `candidatos_terceiros.json`, `resumo.json` | `ESPECIFICACAO-GERAR.md` |
+| `consultar.py` | Pasta de execução; subcomandos `resumo`, `pendencias`, `estado`, `itens`, `fiscal` e `revisao` | Texto na tela (ou JSON, com `--json`); `fiscal` grava `<exec>/pendencias-para-o-fiscal.md` e `revisao` grava `<exec>/revisao.md`. Não altera nenhuma saída dos outros scripts. | `docs/especificacoes/2026-12-19-skill-portatil.md` |
+| `xlsx.py` | — | Gravação do `.xlsx` a partir de uma cópia do modelo, sem tocar no original, e conferência do pacote gravado | `ESPECIFICACAO-GERAR.md` |
 | `comum.py` | — | Funções compartilhadas (números, textos, leitura dos arquivos) | — |
 
-O formato de `itens.jsonl` está em `ESQUEMA.md`. O dicionário das colunas da planilha está em `dados/campos.json`.
+O formato de `itens.jsonl` está em `ESQUEMA.md`. O dicionário das colunas da planilha está em `dados/campos.json`. Os textos que o `consultar.py fiscal` escreve para o Fiscal, um por tipo de pendência, estão em `dados/perguntas.json`, ainda para revisão do Sergio.
 
 ## Regras do motor
 
@@ -40,7 +52,8 @@ O formato de `itens.jsonl` está em `ESQUEMA.md`. O dicionário das colunas da p
 - **Mesma entrada, mesmos bytes.** As saídas são determinísticas, para permitir comparação entre execuções.
 - **Nada de cliente no código.** CNPJ, caminhos e recortes entram por argumento.
 - **Modo isolado.** Rodar sempre com `python3 -I`: os scripts leem arquivos recebidos de terceiros.
-- **O motor não decide enquadramento.** Ele mostra o que os documentos trazem e o que a planilha prevê.
+- **O motor não decide enquadramento.** Ele mostra o que os documentos trazem e o que a planilha prevê. O `gerar.py` propõe linhas, e cada célula leva um estado em `estado.jsonl`: O (observado no XML), S (sugerido, com o motivo) ou P (pendente, vazia na planilha). Quem decide é o Fiscal.
+- **O gerador não grava planilha duvidosa.** Antes de gravar, ele confere que nenhum item cai em duas linhas, que nenhum item sem o tributo cai em linha, e relê o arquivo gravado. Se algo falhar, sai com código 4 e não deixa arquivo.
 
 ## Testes
 
@@ -48,12 +61,20 @@ O formato de `itens.jsonl` está em `ESQUEMA.md`. O dicionário das colunas da p
 python3 -I motor/testes/test_extrair.py
 python3 -I motor/testes/test_planilha.py
 python3 -I motor/testes/test_conferir.py
+python3 -I motor/testes/test_xlsx.py
+python3 -I motor/testes/test_gerar.py
+python3 -I motor/testes/test_consultar.py
+python3 -I motor/testes/test_plugin.py
 ```
 
-Todos os dados dos testes são fictícios e montados nos próprios arquivos de teste.
+Todos de uma vez: `for t in motor/testes/test_*.py; do python3 -I "$t" || exit 1; done`.
+
+Todos os dados dos testes são fictícios e montados nos próprios arquivos de teste. `test_plugin.py` confere o empacotamento do plugin (os dois JSON de `.claude-plugin/`, os caminhos citados em `skills/` e que a skill não cita `clientes/`).
+
+Para experimentar o motor e a skill sem dado de cliente, `testes/lote_ficticio.py` grava um ZIP de XMLs inventados: `python3 -I motor/testes/lote_ficticio.py <destino.zip> [--so-uma-filial]`.
 
 ## O que ainda não existe
 
-- Gerador da planilha preenchida.
+- Abertura da planilha gerada no Excel, conferida à mão (as 9 perguntas da `ESPECIFICACAO-GERAR.md`).
 - Leitura de NFS-e.
-- Servidor MCP e skill. Ver `conhecimento/60-projeto/roteiro.md`.
+- Servidor MCP. Ver `conhecimento/60-projeto/roteiro.md`.
