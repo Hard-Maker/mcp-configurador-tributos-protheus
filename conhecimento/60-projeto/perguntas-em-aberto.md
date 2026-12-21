@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-19
+revisao: 2026-12-21
 fontes: []
 tags: [projeto, perguntas]
 ---
@@ -25,6 +25,8 @@ Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira
 | P5 | A planilha gerada deve trazer a lista de produtos de cada perfil, ou só a regra (por NCM) para montá-la no facilitador? | O ERP casa perfil de produto por código de produto. Ver [[fisa166]] e [[fisa171]]. |
 | P6 | A planilha modelo não tem coluna de vigência inicial, que o cadastro exige. Acrescentar ao modelo? | Ver [[vigencia-historico-e-bloqueios]]. |
 | P7 | Os textos das perguntas ao Fiscal em `motor/dados/perguntas.json` e o `pendencias-para-o-fiscal.md` de um lote estão bons para levar ao cliente? | Travam a primeira versão da skill. Ver [[roteiro]], etapa 8. |
+| P8 | O FCP do ICMS próprio (FECPIC) e o FCP-ST (FCPST) só saem na aba Regras por NCM. A Jornada Unificada deve ganhar linhas desses tributos? | Sem a regra na Jornada, a alíquota por NCM não é usada no cálculo. Hoje o resumo só avisa (`NCM_SEM_REGRA_NA_JORNADA`). Ver [[2026-12-21-regra-de-levantamento-por-ncm]]. |
+| P9 | Planilhas já entregues usam FECPIC na linha do FCP do diferencial. Elas serão corrigidas para FCPCMP, ou a revisão deve aceitar os dois códigos? | A revisão passou a ler FECPIC pelo `pFCP` e mostra essa linha sem item. Ver [[triagem-da-jornada]]. |
 
 ## Sobre o ERP, a confirmar em base ou com a TOTVS
 
@@ -46,7 +48,8 @@ Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira
 | M1 | O recorte que reproduz a aba Regras por NCM (só modelo 55, sem NCM zerada, sem devolução de emissão própria) vale para outros clientes? | [[reconstrucao-de-aliquotas-por-ncm]] |
 | M2 | A chave de cenário deve levar o par de UFs por padrão? | [[criterios-de-cenario]] |
 | M3 | "Gera duplicata" pode ser sugerido pela forma de pagamento? | [[mapa-tributario-por-cenario]] |
+| M4 | ICMS-ST sem `pMVAST` no XML (modalidade de base 6, por exemplo): a linha fica com a MVA em branco. O Fiscal informa a margem, ou esses casos são pauta e pedem outra coluna? | [[levantamento-de-regras-por-ncm]] |
 
 ## Fontes
 
-- Pendências levantadas nas sessões de 17 e 18/12/2026.
+- Pendências levantadas nas sessões de 17, 18, 19 e 21/12/2026.

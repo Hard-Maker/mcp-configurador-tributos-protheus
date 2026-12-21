@@ -115,6 +115,8 @@ Na conversa, curto:
 
 - documentos lidos e período; linhas geradas por aba; células O, S e P; pendências por tipo (os maiores primeiro); avisos do `resumo`;
 - o que o filtro tirou do lote (outros CNPJs, NFS-e, arquivos ilegíveis) e o que o motor não atendeu (compras, CT-e), como no escopo;
+- na aba Regras por NCM, quantas linhas levam VALIDAR na descrição (a linha "com VALIDAR na descrição" do `resumo`): são as que o XML não confirma (alíquota do Imposto de Importação, MVA do ICMS-ST) ou que repetem o cenário com alíquota, MVA ou pauta diferente. Cada uma tem a sua pergunta no arquivo do Fiscal. A descrição dessa aba é a do produto na nota, não a oficial da NCM;
+- o aviso `NCM_SEM_REGRA_NA_JORNADA`, se aparecer: a aba Regras por NCM tem FCP próprio (FECPIC) ou FCP-ST (FCPST) e o gerador não monta a regra desses tributos na Jornada Unificada;
 - o `parametros.json` usado (cliente e código da filial), numa linha;
 - os padrões provisórios que pesaram (abaixo);
 - onde estão os arquivos:
@@ -134,9 +136,9 @@ O gerador segue padrões que ainda esperam decisão do Sergio (`"<plugin>/motor/
 | --- | --- | --- |
 | D1 | O `.xlsx` não mostra o estado das células; ele está em `estado.jsonl` e `pendencias.tsv`. | Sempre, numa linha. |
 | D2 | Produto com dois tratamentos na mesma operação vira `PERFIL_INSEPARAVEL` e não entra em linha. | Quando houver `PERFIL_INSEPARAVEL`: esses itens ficam sem linha até o Fiscal definir o separador. |
-| D3 | Status inicial "Aguardando Validação Fiscal" em toda linha. | Sempre, numa linha. |
+| D3 | Status inicial "Aguardando Validação Fiscal" nas linhas da Jornada Unificada e "Regra Criada, Pendente Validação" nas de Regras por NCM. | Sempre, numa linha. |
 | D4 | IPI na base do ICMS: memória com "+ VAL:IPI", como sugestão S, com a pergunta C1. | Quando a primeira contagem abaixo der mais que zero. |
-| D5 | DIFAL e FECPIC entram por padrão (`--sem-difal` tira). | Quando houver linha de DIFAL ou FECPIC. Só rode com `--sem-difal` se o analista pedir. |
+| D5 | DIFAL e FCPCMP (o FCP do diferencial) entram por padrão (`--sem-difal` tira). | Quando houver linha de DIFAL ou FCPCMP. Só rode com `--sem-difal` se o analista pedir. |
 | D6 | Perfil de UF de IBS e CBS pela regra de cobertura; a equipe costuma usar 000002 (todas as UFs). | Quando houver linha de CBSFED, IBSEST ou IBSMUN. |
 | D7 | NF-e e NFC-e do mesmo produto no IPI 5102 e 5405 viram `PERFIL_INSEPARAVEL`. | Quando a segunda contagem abaixo mostrar CFOP 5102 ou 5405. |
 

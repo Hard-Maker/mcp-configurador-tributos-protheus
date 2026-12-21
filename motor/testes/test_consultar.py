@@ -281,6 +281,13 @@ class Agrupamento(ComExecucao):
 
 
 class Resumo(ComExecucao):
+    def test_linhas_da_aba_ncm_com_validar(self):
+        texto = consultar.texto_resumo(self.geracao)
+        self.assertNotIn("VALIDAR na descrição", texto)        # a execução fictícia não tem marca
+        self.geracao["resumo"]["contagens"]["ncm_com_validar"] = 4
+        self.assertIn("    com VALIDAR na descrição: 4 (cada uma tem a sua pendência)",
+                      consultar.texto_resumo(self.geracao))
+
     def test_texto_do_resumo(self):
         texto = consultar.texto_resumo(self.geracao)
         self.assertNotIn("não foi gravada", texto)
@@ -752,20 +759,31 @@ class Fiscal(ComExecucao):
         return [[c.strip() for c in re.split(r"(?<!\\)\|", l)[1:-1]] for l in linhas]
 
     def test_campo_fiscal_lista_os_cfops_e_as_ncms_das_linhas(self):
-        # G e regras_ncm!D perguntam "de cada CFOP" e "de cada NCM listada": a tabela tem de listá-los
+        # G e regras_ncm!G perguntam "de cada CFOP" e "das NCMs listadas": a tabela tem de listá-los.
+        # A execução ganha um item com CFOP fora da tabela do CONFAZ e ICMS-ST sem pMVAST.
+        pasta = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, pasta)
+        test_gerar.preparar(pasta, test_gerar.lote() + [test_gerar.item(
+            cProd="301", NCM="02011000", CFOP="5998",
+            ICMS={"CST": "10", "pICMSST": "18.00", "vICMSST": "1.00", "vBCST": "140.00", "modBCST": "6"})])
+        resultado = gerar.processar(pasta, test_gerar.modelo(), gerar.ler_parametros(None))
+        gerar.gravar_saidas(resultado, os.path.join(pasta, "geracao"))
+        self.geracao = consultar.carregar_geracao(pasta)
         texto = consultar.texto_fiscal(self.geracao, self.perguntas)
         por_id = {p["id"]: p for p in self.geracao["pendencias"]}
         for aba, coluna, titulo, rotulo, campo in (
                 ("jornada", "G", "Jornada Unificada, coluna G ", "CFOPs", "cfop"),
                 ("jornada", "AG", "Jornada Unificada, coluna AG ", "CFOPs", "cfop"),
-                ("regras_ncm", "D", "Regras por NCM, coluna D ", "NCMs", "ncm")):
+                ("regras_ncm", "G", "Regras por NCM, coluna G ", "NCMs", "ncm")):
             parte = texto.split("### %s" % titulo)[1].split("\n### ")[0]
             cabecalho = next(l for l in parte.split("\n") if l.startswith("| Tributo"))
             colunas = [c.strip() for c in cabecalho.strip("|").split("|")]
             self.assertEqual(colunas, ["Tributo", "Pendências", "Itens (soma)", "Documentos (soma)", rotulo,
                                        "Exemplos"], (aba, coluna))
-            grupos = [g for g in consultar.agrupar_pendencias(self.geracao, tipo="CAMPO_FISCAL", coluna=coluna)
-                      if all(por_id[i]["aba"] == aba for i in g["ids"])]
+            # a coluna G existe nas duas abas: os grupos saem separados por aba, como no texto
+            grupos = [g for a, g in consultar._grupos_do_tipo(self.geracao, "CAMPO_FISCAL")
+                      if a == aba and g["coluna"] == coluna]
+            self.assertTrue(all(por_id[i]["aba"] == aba for g in grupos for i in g["ids"]), (aba, coluna))
             tabela = {l[0]: l for l in self.linhas_da_tabela(texto, titulo.rstrip())}
             self.assertEqual(set(tabela), {g["tributo"] for g in grupos}, (aba, coluna))
             for g in grupos:
@@ -774,9 +792,10 @@ class Fiscal(ComExecucao):
                 self.assertEqual(tabela[g["tributo"]][4], ", ".join(esperado), (aba, coluna, g["tributo"]))
         # a Jornada traz CFOPs de verdade e a aba NCM, a NCM da fixture
         linha_icms = next(l for l in self.linhas_da_tabela(texto, "Jornada Unificada, coluna G ") if l[0] == "ICMS")
-        self.assertEqual(linha_icms[4], "1202, 5102, 5405, 6108")
-        linha_ncm = next(l for l in self.linhas_da_tabela(texto, "Regras por NCM, coluna D ") if l[0] == "ICMS")
-        self.assertEqual(linha_ncm[4], "01012100")
+        self.assertEqual(linha_icms[4], "5998")
+        linha_ncm = next(l for l in self.linhas_da_tabela(texto, "Regras por NCM, coluna G ") if l[0] == "ICMSST")
+        self.assertEqual(linha_ncm[4], "02011000")
+        self.assertIn("Regras por NCM, coluna G (`MVA`): MVA", texto)
         # a tabela das colunas por desenho não ganha coluna: a pendência é da planilha inteira
         self.assertEqual(self.linhas_da_tabela(texto, "Colunas que o método deixa em branco por desenho")[0][:2],
                          ["Jornada Unificada", "C (`REGRA`)"])
@@ -1037,7 +1056,7 @@ class Fiscal(ComExecucao):
         escopo = texto.split("## Escopo")[1].split("\n## ")[0]
         for esperado in ("CNPJ da filial: 11111111000191", "UF da filial: SP",
                          "Código da filial no ERP: não informado", "Período: 2030-01-10 a 2030-01-10 (1 mês)",
-                         "XMLs lidos: 8", "Itens: 8", "DIFAL e FECPIC: incluídos"):
+                         "XMLs lidos: 8", "Itens: 8", "DIFAL e FCPCMP: incluídos"):
             self.assertIn(esperado, escopo)
         self.assertIn("Jornada Unificada 31", escopo)
         self.assertIn("Regras por NCM 6", escopo)

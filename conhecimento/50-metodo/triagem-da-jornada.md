@@ -4,7 +4,7 @@ tipo: metodo
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-21
 fontes:
   - "Método da equipe — levantamento do piloto de ICMS (dezembro de 2026)"
   - "Implementação: motor/conferir.py"
@@ -45,7 +45,10 @@ A Jornada tem duas colunas com o nome "Participante": a da regra de título e a 
 | CBSFED, IBSEST, IBSMUN | `IBSCBS` | CST e `cClassTrib` | `pCBS`, `pIBSUF`, `pIBSMun` |
 | CBSREG, IBSERG, IBSMRG | `IBSCBS`, grupo de tributação regular | CST e classificação regulares | alíquotas efetivas regulares |
 | II | `II` | — | — |
-| DIFAL, FECPIC | `ICMSUFDest` | — | `pICMSUFDest`, `pFCPUFDest` |
+| DIFAL, FCPCMP | `ICMSUFDest` | — | `pICMSUFDest`, `pFCPUFDest` |
+| FECPIC, FCPST | `ICMS` | — | `pFCP`, `pFCPST` |
+
+Os três FCP são tributos distintos no cadastro `[código]` ([[fisa168]]): FCPCMP é o FCP do diferencial de alíquotas, FECPIC o do ICMS próprio e FCPST o da substituição. Até 21/12/2026 o motor lia FECPIC pelo `pFCPUFDest`; planilha que use FECPIC na linha do diferencial aparece agora como linha sem item.
 
 Tributo sem leitura no XML do lote (ISS e retenções de serviço tomado, por exemplo) é listado à parte, sem triagem.
 

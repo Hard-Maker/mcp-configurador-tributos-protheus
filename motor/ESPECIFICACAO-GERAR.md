@@ -1,14 +1,15 @@
-# Especificação de motor/gerar.py, ferramenta gerar_planilha, versão 2
+# Especificação de motor/gerar.py, ferramenta gerar_planilha, versão 3
 
-- **Versão:** 2.
-- **Data:** 18/12/2026.
+- **Versão:** 3.
+- **Data:** 21/12/2026.
 - **Situação:** implementada em motor/gerar.py e motor/xlsx.py; falta a abertura no Excel.
-- **Base:** versão 1, mais o aceite do piloto e a revisão adversarial. Onde o texto e o código divergem, vale o código.
+- **Base:** versão 2 (18/12/2026), mais a regra de levantamento por NCM aprovada pelo Sergio em 21/12/2026 e a tabela de CFOP do CONFAZ. Onde o texto e o código divergem, vale o código.
 
 Convenções deste texto:
 - O, S e P são os estados Observado, Sugerido e Pendente Fiscal.
 - "Item próprio" é item de PROPRIA_SAIDA, NFCE_SAIDA ou PROPRIA_ENTRADA.
-- "Tributo ativo" é cada tributo da Jornada, menos DIFAL e FECPIC com `--sem-difal`.
+- "Tributo ativo" é cada tributo da Jornada, menos DIFAL e FCPCMP com `--sem-difal`.
+- Os três FCP são tributos distintos no cadastro `[código: fisa168]`: FECPIC é o FCP do ICMS próprio (`pFCP`), FCPST o da substituição (`pFCPST`) e FCPCMP o do diferencial de alíquotas (`pFCPUFDest`).
 - Tudo é só biblioteca padrão, rodando com `python3 -I`.
 - Nada de float: toda conta usa Decimal.
 - Nenhuma data ou hora do relógio entra nas saídas.
@@ -37,6 +38,25 @@ Convenções deste texto:
 | 17 | gerar.py lê itens.jsonl com o seu próprio `ler_itens`, que dá código 2 com o número da linha. | §1, §2 |
 | 18 | Métricas do piloto atualizadas: Jornada 215, DUPLICIDADE_CIU 40, autoconferência, conferência estrita e cobertura. | §10 |
 | 19 | Decisões do dono marcadas como padrões provisórios; duas decisões novas (perfil de UF em IBS/CBS e NF-e/NFC-e no IPI). | §11.2 |
+
+### 0.1 Mudanças da versão 3 (21/12/2026)
+
+A regra de levantamento por NCM vale só para a aba Regras por NCM. O mapeamento da Jornada só muda no nome do tributo do FCP do diferencial e na descrição do CFOP.
+
+| # | Mudança | Onde |
+|---|---|---|
+| 20 | O FCP do diferencial (`pFCPUFDest`) sai como FCPCMP, na Jornada e na aba NCM. Antes saía como FECPIC, que no cadastro é o FCP do ICMS próprio. | §3, §4, D5 |
+| 21 | Aba NCM com oito tributos: ICMS, ICMSST, FECPIC (`pFCP`), FCPST (`pFCPST`), IPI, II, DIFAL e FCPCMP. | §3 |
+| 22 | Chave da linha da aba NCM ganha MVA e pauta: uma linha por variação de alíquota, MVA ou pauta. | §3 |
+| 23 | Coluna B da aba NCM: "Regra Criada, Pendente Validação". A Jornada continua com o padrão D3. | §3, D3 |
+| 24 | Coluna D da aba NCM: descrição do produto na nota (`xProd`), com as marcas VALIDAR no fim quando falta informação ou há conflito. | §3 |
+| 25 | II: linha sem alíquota (o XML só traz `vBC` e `vII`), F vazio e P, com `vII ÷ vBC` como sugestão. | §3 |
+| 26 | Coluna H (PAUTA) preenchida com o `vUnid` do IPI, quando positivo. | §3 |
+| 27 | Coluna G da Jornada preenchida pela tabela de CFOP do CONFAZ (`motor/dados/cfop.json`, gerada por `motor/cfop.py`). | §5, §11.1 |
+| 28 | `verificar_celulas`: as colunas de descrição (G da Jornada e D da aba NCM) são texto de fora e não entram nas proibições de "VALIDAR" e "EXCETO". | §6 |
+| 29 | `DUPLICIDADE_CIU` e `CONFLITO_CIU` comparam alíquota, MVA e pauta. Aviso novo `NCM_SEM_REGRA_NA_JORNADA`. | §3, §6 |
+| 30 | `versao_gerador` = "gerar/2". linhas.json da aba NCM ganha `mva`, `pauta`, `validar` e, na evidência, `descricoes` e `observados` (sai `evidencia.mva`). | §2 |
+| 31 | Métricas do piloto medidas de novo. | §10 |
 
 ## 1. Módulos e funções
 
@@ -186,7 +206,8 @@ Com código 4, o .xlsx não é gravado. Os outros 6 arquivos são gravados, com 
    - `produtos` ("ALL" ou a lista) e `participantes`;
    - `pares_uf`, `pares_uf_inferidos`;
    - `evidencia`: itens, documentos, primeira e última data, meses, exemplos, por_grupo, ncms (n), orig, natOp (3 mais frequentes), cBenef, memória, duplicata, participantes (n);
-   - `evidencia_unica`.
+   - `evidencia_unica`;
+   - só na aba NCM: `ncm`, `uf_origem`, `uf_destino`, `orig`, `aliquota`, `mva`, `pauta` (texto canônico ou null), `validar` (a coluna D leva marca VALIDAR) e, na evidência, `terceiros`, `descricoes` (quantas descrições distintas) e `observados` (o que o lote mostra do campo sem valor: `modBCST=<n>`, a conta `vII ÷ vBC` ou `uTrib=<unidade>`).
 3. `estado.jsonl` (seção 7).
 4. `pendencias.tsv`: colunas `id, aba, escopo, linha_id, tipo, pergunta, itens, documentos, exemplos, sugestao`, com cabeçalho e ordenado por id.
 5. `perfis.json`: por linha com lista, os campos:
@@ -200,52 +221,89 @@ Com código 4, o .xlsx não é gravado. Os outros 6 arquivos são gravados, com 
 6. `candidatos_terceiros.json`: itens de TERCEIROS e NFCE_TERCEIROS agrupados por (tributo, CFOP do emitente, CST), com contagens, NCMs (n) e exemplos.
 7. `resumo.json`:
    - escopo: cnpj, uf, código da filial, período, meses, XMLs, itens, documentos e itens por grupo, `sem_difal`;
-   - sha256 do modelo e `versao_gerador` = "gerar/1" (o texto do código não mudou com a versão 2 desta especificação);
+   - sha256 do modelo e `versao_gerador` = "gerar/2" (era "gerar/1" até a versão 2 desta especificação);
    - parâmetros usados (chaves);
    - critérios de separação (texto fixo da seção 4, com o SEM_TRIBUTO);
    - contagens: linhas por aba, tributo e sentido; células por coluna e por estado; pendências por tipo;
    - verificações: ok, falhas, sobreposição, autoconferência (com `ncm_sem_regra`) e células;
-   - avisos: DUPLICIDADE_CIU, ALQ001_SEM_LINHA_NCM, CPROD_FORA_DO_PADRAO, AU_ACIMA_DO_LIMITE, PARAMETRO, SEM_ITEM_PROPRIO;
+   - avisos: DUPLICIDADE_CIU, ALQ001_SEM_LINHA_NCM, NCM_SEM_REGRA_NA_JORNADA, CPROD_FORA_DO_PADRAO, AU_ACIMA_DO_LIMITE, PARAMETRO, SEM_ITEM_PROPRIO;
    - `perfis_inseparaveis`, `sugestao_perfil_operacao` e `xmls_chave` (exemplos das pendências específicas).
 
 ## 3. Aba Regras por NCM
 
+Esta seção segue a regra de levantamento por NCM (21/12/2026). Ela vale só para esta aba e não muda o mapeamento da Jornada.
+
 **Recorte**
 - O universo são todos os itens, inclusive de terceiros.
-- Para cada (tributo, grupo, tag): ICMS/ICMS/pICMS, IPI/IPI/pIPI, ICMSST/ICMS/pICMSST, DIFAL/ICMSUFDest/pICMSUFDest, FECPIC/ICMSUFDest/pFCPUFDest. Com `--sem-difal`, só os três primeiros.
-- O item entra se:
-  - `comum.situacao_aliquota(item, grupo, tag) == "positivo"`;
-  - `conferir.contexto_do_item(item) == "NO_RECORTE"`;
-  - nenhuma parte de `conferir.chave_ncm(item)` é None.
+- O item entra se `conferir.contexto_do_item(item) == "NO_RECORTE"` e nenhuma parte de `conferir.chave_ncm(item)` é None.
+- Tributos, na ordem da aba, com o grupo e a tag do XML:
 
-**Chave da linha:** (chave_ncm, tributo, `num(tag)`). Acumula Evidencia e a parcela de terceiros. No ICMSST, acumula também um Counter de `num(pMVAST)` (ou "ausente").
+| Tributo (tbListaTributo) | Grupo | Tag | Quando o item gera linha |
+|---|---|---|---|
+| ICMS | ICMS | `pICMS` | alíquota positiva |
+| ICMSST | ICMS | `pICMSST` | alíquota positiva |
+| FECPIC (FCP do ICMS próprio) | ICMS | `pFCP` | alíquota positiva |
+| FCPST (FCP da substituição) | ICMS | `pFCPST` | alíquota positiva |
+| IPI | IPI | `pIPI` | alíquota positiva; ou, sem ela, `vUnid` positivo (linha de pauta) |
+| II | II | — | `vII` positivo |
+| DIFAL | ICMSUFDest | `pICMSUFDest` | alíquota positiva |
+| FCPCMP (FCP do diferencial) | ICMSUFDest | `pFCPUFDest` | alíquota positiva |
+
+- "Alíquota positiva" é `comum.situacao_aliquota(item, grupo, tag) == "positivo"`. Zero e ausente não geram linha.
+- Com `--sem-difal`, DIFAL e FCPCMP ficam fora.
+- PIS, COFINS, IBS e CBS não entram nesta aba.
+
+**Chave da linha:** (chave_ncm, tributo, alíquota, MVA, pauta). `chave_ncm` é (sentido, NCM, UF de origem, UF de destino, orig). Cada parte da variação é texto canônico (`comum.num`) ou None:
+- alíquota: `num(tag)`; None no II e na linha de pauta;
+- MVA: só no ICMSST, `num(pMVAST)` quando a tag existe (zero inclusive); None quando o XML não traz a tag;
+- pauta: só no IPI sem `pIPI` positivo, `num(vUnid)`.
+
+Cada linha acumula Evidencia, a parcela de terceiros, um Counter de `xProd` (com os espaços normalizados) e um Counter do que o item mostra sobre o campo sem valor (`observados`): `modBCST=<n>` no ICMSST sem MVA, a conta `vII ÷ vBC` em pontos, com duas casas, no II, e `uTrib=<unidade>` na pauta.
+
+O `id` da linha é o sha1 de (aba, tributo, sentido, NCM, UFs, orig, alíquota), com MVA e pauta acrescentadas só quando existem. Linha que já existia na versão 2 sem MVA mantém o id.
 
 **Colunas** (estilos da linha 5)
 | Col. | Valor | Tipo | Estado |
 |---|---|---|---|
 | A | "ENTRADA" ou "SAÍDA" | texto | O |
-| B | status inicial (D3, §11.2) | texto | S |
-| C | NCM | texto | O |
-| D | `descricoes_ncm` dos parâmetros ou `motor/dados/ncm.json`, se existir | texto | S; sem fonte, vazio e P |
-| E | ICMS / IPI / ICMSST / DIFAL / FECPIC, item exato de tbListaTributo | texto | O |
-| F | `Decimal(num(tag))`, em pontos (18) | número | O |
-| G | só ICMSST: com um valor único de pMVAST, Decimal normalizado | número | O; com mais de um valor, ou ausente, vazio e P com os valores |
-| H, I | vazio | — | P global |
+| B | "Regra Criada, Pendente Validação"; ou o `status_inicial` dos parâmetros, se houver | texto | S |
+| C | NCM, oito dígitos | texto | O |
+| D | descrição (abaixo) | texto | O, ou S quando leva marca ou vem dos parâmetros |
+| E | o código do tributo, item exato de tbListaTributo | texto | O |
+| F | `Decimal(alíquota)`, em pontos (18) | número | O; no II, vazio e P; na linha de pauta, sem célula |
+| G | só ICMSST: `Decimal(MVA)` | número | O; sem `pMVAST` no XML, vazio e P |
+| H | só na linha de pauta: `Decimal(vUnid)` | número | O; nas demais, P global |
+| I | vazio | — | P global |
 | J, K | UF de origem e de destino | texto | O |
 | L | `ICMS.orig` | texto | O |
 
+**Coluna D (DESCRIÇÃO)**
+- Com `descricoes_ncm` nos parâmetros (ou `motor/dados/ncm.json`, se existir), vale a descrição informada para a NCM, estado S.
+- Sem ela, o `xProd` mais frequente entre os itens da linha (empate: ordem alfabética), estado O. Havendo outras descrições, o texto ganha " (e mais N descrições)".
+- Marcas, acrescentadas no fim e separadas por " | ". Com marca, a célula fica em estado S e o `alerta` do estado repete a marca:
+  - `VALIDAR REGRA POR NCM E CONDIÇÕES DA OPERAÇÃO.` quando o XML não informa um campo da linha: a alíquota do II, a MVA do ICMSST ou a própria descrição;
+  - `VALIDAR: MESMO CENÁRIO COM ALÍQUOTA, MVA OU PAUTA DIFERENTE.` quando a mesma (chave_ncm, tributo) tem mais de uma linha.
+- Toda marca tem uma pendência: a da célula vazia (F ou G) ou a `CONFLITO_ALIQUOTA_NCM`.
+
+**Perguntas das células vazias**
+- F do II: o XML só traz `vBC` e `vII`. A pendência leva como sugestão a conta `vII ÷ vBC` observada no lote, com a contagem de itens. A conta não vai para a célula: é resultado, não a alíquota nominal.
+- G do ICMSST: a pergunta cita a modalidade da base (`modBCST`) observada. Pauta de ICMS-ST não tem valor unitário no XML, por isso H não é preenchida no ST.
+- I (MAJORACAO): não há tag no XML. Fica em branco em todas as linhas.
+
 **Conflitos**
-- Mesma (chave_ncm, tributo) com duas ou mais alíquotas: todas as linhas ficam. Gera a pendência `CONFLITO_ALIQUOTA_NCM` com as alíquotas, as contagens e os exemplos.
-- Mesma (NCM, tributo, UFs, orig, alíquota) nos dois sentidos: aviso `DUPLICIDADE_CIU` ("cadastrar uma vez"), um por alíquota comum. Com alíquotas diferentes entre os sentidos: pendência `CONFLITO_CIU`.
+- Mesma (chave_ncm, tributo) com duas ou mais variações de alíquota, MVA ou pauta: todas as linhas ficam, cada uma com a marca de conflito em D. Gera a pendência `CONFLITO_ALIQUOTA_NCM`, com as variações, as contagens e os exemplos.
+- Mesma (NCM, tributo, UFs, orig) nos dois sentidos, com a mesma variação: aviso `DUPLICIDADE_CIU` ("cadastrar uma vez"), um por variação comum. Com variações diferentes entre os sentidos: pendência `CONFLITO_CIU`. A CIU guarda alíquota, margem e pauta, por isso a comparação olha os três.
+- Tributo com linha nesta aba e sem nenhuma linha na Jornada: aviso `NCM_SEM_REGRA_NA_JORNADA`. Acontece com FECPIC e FCPST, que o gerador não monta na Jornada, e com tributo que só aparece em nota de terceiros.
 - Linha cuja evidência é um único item: marca `evidencia_unica` em linhas.json.
 
-**Ordem:** sentido (ENTRADA, SAÍDA), NCM, tributo (ICMS, ICMSST, IPI, DIFAL, FECPIC), UF de origem, UF de destino, orig, Decimal(alíquota).
+**Ordem:** sentido (ENTRADA, SAÍDA), NCM, tributo (ICMS, ICMSST, FECPIC, FCPST, IPI, II, DIFAL, FCPCMP), UF de origem, UF de destino, orig e a variação (alíquota, MVA, pauta; o que é None vem antes).
 
 ## 4. Aba Jornada Unificada
 
 ### 4.1 Universo
 - Itens próprios. Entra o tributo para o qual `conferir.tem_tributo(item, cfg)` é verdadeiro e, quando `cfg["cst"]` existe, `cst_do_item` não é None. Isso inclui o ICMS, que tem `universo` "todos".
-- `--sem-difal` tira DIFAL e FECPIC.
+- `--sem-difal` tira DIFAL e FCPCMP.
+- FECPIC (`pFCP`) e FCPST (`pFCPST`) não geram linha na Jornada: só entram na aba NCM (seção 3).
 - O item próprio que não traz um tributo ativo conta, naquela operação, como o tratamento SEM_TRIBUTO (seção 4.3).
 - Itens TERCEIROS e NFCE_TERCEIROS não geram linha. Vão para candidatos_terceiros.json e para a pendência global `TERCEIROS_CFOP_INTERNO`.
 - ISS e retenções viram só a pergunta global `ISS_RETENCOES`. A vigência vira a pergunta global `VIGENCIA`.
@@ -263,7 +321,7 @@ Com código 4, o .xlsx não é gravado. Os outros 6 arquivos são gravados, com 
 | CBSFED, IBSEST, IBSMUN | (CST, cClassTrib, `aliquota_do_item`, num de `gCBS`/`gIBSUF`/`gIBSMun.gRed.pRedAliq`, num do `….gDif.pDif` do mesmo grupo) |
 | CBSREG, IBSERG, IBSMRG | (CSTReg, cClassTribReg, `aliquota_do_item`) |
 | II | () |
-| DIFAL e FECPIC | (modo da tag de alíquota) |
+| DIFAL e FCPCMP | (modo da tag de alíquota) |
 | qualquer, item sem o tributo | `("SEM_TRIBUTO",)` |
 
 O que fica fora de T e vai só para a evidência: cBenef, hipótese de base, indFinal e indIEDest, percurso, grupo da nota.
@@ -324,7 +382,7 @@ A operação é O = (tributo, sentido, CFOP). Só existe operação se algum ite
 | D | status inicial (D3, §11.2) | texto | S |
 | E | "ENTRADA" ou "SAÍDA" | texto | O |
 | F | `int(CFOP)` | número | O; CFOP não numérico, vazio e P |
-| G | `descricoes_cfop` ou `motor/dados/cfop.json`, sem espaços nas pontas; nunca natOp | texto | S; sem fonte, vazio e P |
+| G | `descricoes_cfop` dos parâmetros ou `motor/dados/cfop.json` (tabela do CONFAZ, §11.1 item 15), sem espaços nas pontas; nunca natOp | texto | S; CFOP fora da tabela, vazio e P |
 | H | código do tributo | texto | O |
 | I | ver abaixo | texto | S ou P |
 | J | ICMS: pRedBC/100; ICMSST: pRedBCST/100; tag ausente fica vazia; outros tributos, sem célula | número | O |
@@ -340,7 +398,7 @@ A operação é O = (tributo, sentido, CFOP). Só existe operação se algum ite
 | AI | ICMS e CBS/IBS: pDif/100 (ICMS pDif; CBS/IBS gDif); tag ausente fica vazia | número | O |
 | AJ, AP | vazio; com J > 0, P (PARCELA_REDUZIDA) com pergunta R18 e sugestão "1-…" só no estado | — | P |
 | AK | cClassTrib ou cClassTribReg | texto | O |
-| AL | CST ou CSOSN (II, DIFAL e FECPIC ficam vazios) | texto | O |
+| AL | CST ou CSOSN (II, DIFAL e FCPCMP ficam vazios) | texto | O |
 | AM | vazio, com sugestão "= AL (<CST>)" e pergunta R20 | — | P (CST_DEVOLUCAO) |
 | AN | fórmula da linha n e cache (seção 8) | fórmula | — |
 | AO | fórmula estruturada; cache = texto de AG, ou 0 numérico se AG vazio | fórmula | — |
@@ -348,7 +406,7 @@ A operação é O = (tributo, sentido, CFOP). Só existe operação se algum ite
 | AR–AU | seção 4.4 | — | — |
 
 **K (alíquota)**
-- ICMS, ICMSST, IPI, DIFAL e FECPIC com modo POSITIVO: o item exato "ALQ001 - REGRA NCM" de tbListaRegraAliquota, estado S.
+- ICMS, ICMSST, IPI, DIFAL e FCPCMP com modo POSITIVO: o item exato "ALQ001 - REGRA NCM" de tbListaRegraAliquota, estado S.
 - Tag presente e igual a zero: número 0, estado O.
 - Tag ausente: vazio e P (`ALIQUOTA_AUSENTE`), com a sugestão "ALQ007 - Alíquota Zero" e a pergunta G2.
 - Pauta (T com "UNIDADE:", no IPI, PIS e COF): vazio e P (`ALIQUOTA_UNIDADE`), com a pergunta de alíquota por unidade (CIU tipo 2) e **sem** sugestão. Pauta não é alíquota zero.
@@ -387,7 +445,7 @@ A operação é O = (tributo, sentido, CFOP). Só existe operação se algum ite
 | PIS/COF | 0, ausente ou pauta, outro caso | vazio | P |
 | CBS/IBS | alíquota > 0 | IBSCBS, com justificativa "hipótese não testada" | S |
 | CBS/IBS | outro caso | vazio, com sugestão BC0003 | P |
-| ICMSST não POSITIVO, REG, II, DIFAL, FECPIC, SIMP.NAC | — | vazio | P |
+| ICMSST não POSITIVO, REG, II, DIFAL, FCPCMP, SIMP.NAC | — | vazio | P |
 
 O cBenef nunca vai para I nem para J: fica só na evidência.
 
@@ -406,7 +464,7 @@ O cBenef nunca vai para I nem para J: fica só na evidência.
   - todos sem duplicata e com tPag == {"90"} → "5-Soma Total NF";
   - senão vazio e P.
 - IPI e ICMSST sem modo POSITIVO: vazio e P.
-- ICMS, ICMS SIMP.NAC, PIS, COF, CBS/IBS, DIFAL e FECPIC → "1-Sem Ação", estado S.
+- ICMS, ICMS SIMP.NAC, PIS, COF, CBS/IBS, DIFAL e FCPCMP → "1-Sem Ação", estado S.
 - REG e II: vazio e P.
 
 **AE**
@@ -421,7 +479,7 @@ O cBenef nunca vai para I nem para J: fica só na evidência.
 - A pergunta: a regra só atua em devolução lançada sem item de origem. Com vínculo à nota original, o motor usa os tributos da nota original e a linha é desnecessária. Nota original anterior à reforma exige a regra IBS/CBS 410/410031. A devolução é lançada com vínculo?
 - AR e K com estado O passam a S, com a justificativa "linha de devolução: a regra só atua em devolução sem item de origem".
 
-**Ordem das linhas:** ENTRADA, depois SAÍDA; `int(CFOP)`; tributo na ordem ICMS, ICMS SIMP.NAC, ICMSST, IPI, PIS, COF, CBSFED, IBSEST, IBSMUN, CBSREG, IBSERG, IBSMRG, II, DIFAL, FECPIC; linha ALL antes; depois mais itens primeiro; por fim `repr(T)`. Sem linhas em branco entre os blocos.
+**Ordem das linhas:** ENTRADA, depois SAÍDA; `int(CFOP)`; tributo na ordem ICMS, ICMS SIMP.NAC, ICMSST, IPI, PIS, COF, CBSFED, IBSEST, IBSMUN, CBSREG, IBSERG, IBSMRG, II, DIFAL, FCPCMP; linha ALL antes; depois mais itens primeiro; por fim `repr(T)`. Sem linhas em branco entre os blocos.
 
 **Id da linha:** "L" + os 10 primeiros caracteres hexadecimais do sha1 de `json.dumps([aba, tributo, sentido, cfop, T, produtos], sort_keys=True)`.
 
@@ -450,19 +508,21 @@ O cBenef nunca vai para I nem para J: fica só na evidência.
    - (d) a soma dos itens sem linha por tributo é igual à soma dos itens das pendências daquele tributo (`soma_divergente` vazio). O item sem o tributo que está em pendência conta em sem linha, para a soma fechar;
    - (e) nenhum item sem o tributo cai numa linha dele (`sem_tributo_enquadrado` = 0).
 
-   No mesmo passe, cada item com o tributo enquadrado numa linha com K = ALQ001 (ICMS, ICMSST, IPI, DIFAL e FECPIC) é conferido contra a aba NCM. A aba precisa ter (NCM, tributo, UF de origem, UF de destino, orig) com a alíquota do XML. Não se olha o sentido. Na NFC-e sem destino vale o par inferido. A falta vira a pendência `NCM_SEM_REGRA` e não bloqueia (seção 6.4).
+   No mesmo passe, cada item com o tributo enquadrado numa linha com K = ALQ001 (ICMS, ICMSST, IPI, DIFAL e FCPCMP) é conferido contra a aba NCM. A aba precisa ter (NCM, tributo, UF de origem, UF de destino, orig) com a alíquota do XML. Não se olha o sentido. Na NFC-e sem destino vale o par inferido. A falta vira a pendência `NCM_SEM_REGRA` e não bloqueia (seção 6.4).
 3. **Consistência das células:**
    - K = 0 com I preenchido exige que I seja BC0003;
    - J > 0 exige um registro P em AJ;
    - nenhuma célula contém "VALIDAR";
    - "EXCETO" só aparece em AR da Jornada (rótulos 000003 e 000004);
+   - as duas proibições acima não valem para as colunas de descrição, G da Jornada e D da aba NCM (`TEXTO_LIVRE`): o texto delas vem de fora (tabela do CFOP, `xProd`) e a D leva a marca VALIDAR da seção 3;
    - nenhum número em B, C, AK, AL, AM ou AT;
    - toda célula com estado P está vazia;
    - todo valor de coluna com validação é exatamente um item da lista;
    - nenhum texto passa de 32.767 unidades UTF-16.
 4. **Aba NCM:**
-   - nenhuma chave completa (com alíquota) repetida: falha;
-   - toda linha da Jornada de ICMS, IPI, ICMSST, DIFAL ou FECPIC com K = ALQ001 tem pelo menos uma linha na aba NCM com o mesmo tributo e sentido. A falta vira o aviso ALQ001_SEM_LINHA_NCM;
+   - nenhuma chave completa (com alíquota, MVA e pauta) repetida: falha;
+   - tributo com linha na aba NCM e sem linha na Jornada: aviso NCM_SEM_REGRA_NA_JORNADA;
+   - toda linha da Jornada de ICMS, IPI, ICMSST, DIFAL ou FCPCMP com K = ALQ001 tem pelo menos uma linha na aba NCM com o mesmo tributo e sentido. A falta vira o aviso ALQ001_SEM_LINHA_NCM;
    - `NCM_SEM_REGRA` (do passe 2): uma pendência por chave da CIU que falta, com itens, exemplos, as alíquotas que a aba tem para a chave e uma nota quando os itens são de NFC-e (fora do recorte da aba). Fica também em `resumo.verificacoes.autoconferencia.ncm_sem_regra`. Não bloqueia: incluir a linha ou separar a regra é decisão do Fiscal.
 5. **Releitura.** Depois de gravar, cada célula relida tem de ter o valor e o tipo pretendidos (seção 8, passo 11). Divergência: código 4 e o .xlsx é apagado.
 
@@ -478,7 +538,7 @@ Um registro por célula escrita ou pendente de uma linha, ordenado por (aba, lin
 - `pergunta`, `sugestao`, `pendencia` (só com estado P);
 - `responsavel` (null) e `data_decisao` (null).
 
-Colunas vazias por desenho em todas as linhas (C, M, O–AD, AF, AQ; H e I da aba NCM) têm um único registro global, com `celula` = intervalo (por exemplo "C6:C223").
+Colunas vazias por desenho em todas as linhas (C, M, O–AD, AF, AQ; H e I da aba NCM) têm um único registro global, com `celula` = intervalo (por exemplo "C6:C223"). Na aba NCM, a linha de pauta tem além disso o registro da sua célula H, em O.
 
 Cada P gera uma linha em pendencias.tsv, com o tipo `CAMPO_FISCAL` ou o tipo específico.
 
@@ -590,18 +650,24 @@ Usam o modelo real de docs/, que não tem dado de cliente, e itens fictícios (`
 - G7. I: os casos SO_COM/SO_SEM/AMBAS/mistura, BC0002 e BC0003 só com CST sem incidência e vBC zerado.
 - G8. AG, AH (duplicata SIM, NÃO e mista) e AE (candidato único dá S; reuso com configuração diferente dá P).
 - G9. NCM:
-  - conflito de alíquota dá duas linhas e uma pendência;
-  - ICMSST e FECPIC com os nomes da lista;
-  - MVA exata;
+  - conflito de alíquota dá duas linhas, uma pendência e a marca de conflito em D;
+  - ICMSST e FCPCMP com os nomes da lista;
+  - MVA exata; uma linha por MVA, com pendência; ICMS-ST sem `pMVAST` dá G vazio e P com a marca em D;
+  - B com "Regra Criada, Pendente Validação"; D com o `xProd` mais frequente, e a descrição dos parâmetros na frente dele;
+  - FECPIC por `pFCP`, FCPST por `pFCPST`; II sem alíquota, com a conta `vII ÷ vBC` na sugestão;
+  - pauta do IPI por `vUnid`;
   - exclusões aplicadas: mod 65, NCM 00000000, finNFe 4 em entrada própria, UF ausente, zero, ausente;
   - terceiros entram;
   - aviso de CIU.
-- G10. Estado: toda célula P vazia e registrada; toda célula escrita registrada; sem VALIDAR; "EXCETO" só em AR.
+- G10. Estado: toda célula P vazia e registrada; toda célula escrita registrada; sem VALIDAR fora das colunas de descrição; "EXCETO" só em AR.
 - G11. Determinismo de todas as saídas; recusa sem `--substituir`; recusa de saída igual ao modelo; nome de aba recusado dá código 2; `--sem-difal`.
 - G12. SEM_TRIBUTO: item sem o tributo impede o ALL; a autoconferência reprova item sem o tributo em linha.
 - G13. Revisão fiscal: NCM_SEM_REGRA para item em linha ALQ001; DEVOLUCAO vira pendência e tira o O de AR e K; pauta não sugere alíquota zero.
 - G14. Travas: a autoconferência acusa cada regra (com a soma (d) compensada); `verificar_celulas` acusa cada regra; chave NCM repetida; sobreposição por participante e em `processar`; UF da filial (lote só com NFC-e e entrada própria, CNPJ divergente, duas UFs); limites de texto.
 - G15. Uso: a saída nunca apaga o que não é geração (pasta de execução, pasta que a contém, pasta alheia, arquivo, link, parâmetros dentro); temporária alheia intacta; entradas ruins dão código 2 com a linha; duas UFs dão código 2; modelo fora de docs/ e assinatura alterada; falha de verificação não grava o .xlsx e a saída é aceita depois como geração anterior; modelo alterado durante a geração dá código 3; releitura acusa célula diferente.
+- G16. Regra por NCM de ponta a ponta: FCP próprio, FCP-ST, MVA em conflito, pauta do IPI e II passam por `processar` e pela planilha gravada e relida; cada marca VALIDAR tem a sua pendência; descrição que começa com "=" é gravada como texto; G da Jornada sai da tabela de CFOP.
+
+`motor/testes/test_cfop.py` cobre o conversor da tabela de CFOP (códigos lidos, redação anterior descartada, código repetido recusado, arquivo determinístico) e a tabela do repositório.
 
 Os testes conferem a mensagem de cada trava, e não só o código, para que uma trava redundante não mascare a outra.
 
@@ -611,40 +677,43 @@ Os caminhos ficam numa pasta de rascunho R, fora do repositório. A execução d
 1. `python3 -I motor/gerar.py clientes/<piloto>/execucao --saida R/geracao --substituir`, com parametros.json local dando a filial e o cliente. Repetir em `R/geracao_b`.
 2. `python3 -I motor/planilha.py "R/geracao/<arq>.xlsx" R/lida`.
 3. Montar `R/exec` com um link simbólico (ou cópia) de itens.jsonl. Rodar `python3 -I motor/conferir.py R/exec --planilha R/lida`. Isso não toca em `clientes/<piloto>/execucao/conferencia`.
-4. Rodar um script de comparação no rascunho contra `clientes/<piloto>/execucao/planilha/*.json`, normalizando "ICMS ST" para ICMSST, "FCP" para FECPIC e "ORIGEM TODAS UFS | DESTINO TODAS UFS" para o item 000002.
+4. Rodar um script de comparação no rascunho contra `clientes/<piloto>/execucao/planilha/*.json`, normalizando "ICMS ST" para ICMSST, "FCP" para FCPCMP e "ORIGEM TODAS UFS | DESTINO TODAS UFS" para o item 000002.
 
 Antes de rodar, apagar `R/lida` e `R/exec/conferencia`.
 
-**Métricas esperadas** (medidas no aceite de 18/12/2026). Diferença exige explicação antes de liberar.
+**Métricas esperadas** (medidas no aceite de 18/12/2026; as linhas da aba NCM, as pendências, os avisos e as proibições foram medidas de novo em 21/12/2026, com a versão 3). Diferença exige explicação antes de liberar.
 
 | Métrica | Esperado |
 |---|---|
 | Modelo | sha256 9290ad88…87a7 inalterado; duas execuções com os 7 arquivos byte a byte iguais; arquivos 0644 e pasta 0755 com umask 022 |
-| NCM, linhas | 598: ICMS 341, IPI 79, ICMSST 79, DIFAL 95, FECPIC 4; ENTRADA 239, SAÍDA 359 |
-| NCM contra o analista | 598 de 598 chaves e F iguais; G igual em 74 linhas (Decimal em 4 casas) e vazio nos dois lados em 5 |
+| NCM, linhas | 601: ICMS 341, ICMSST 79, IPI 79, II 3, DIFAL 95, FCPCMP 4; ENTRADA 242, SAÍDA 359. Sem FECPIC, FCPST nem pauta: o lote não traz `pFCP`, `pFCPST` nem `vUnid` positivo |
+| NCM contra o analista | as 598 linhas da versão 2 continuam, com as mesmas chaves e F; G igual em 74 linhas (Decimal em 4 casas) e vazio nos dois lados em 5. As 3 linhas de II são novas (entrada do exterior, CFOP 3102) |
+| NCM, células | B "Regra Criada, Pendente Validação" em 601; D em O 589 e em S 12 (as que levam marca VALIDAR: 3 de II, 5 de ICMS-ST sem `pMVAST`, 4 de conflito de alíquota); D com " (e mais N descrições)" em 292; F vazio e P em 3 (II, com `vII ÷ vBC` de 12,6, 12,6 e 20); G em O 74 e P 5 (todas `modBCST=6`) |
 | NCM na conferência | 341/341 com evidência; `recorte_igual_a_planilha` = true; extras 25 |
-| NCM, conflitos | 2 `CONFLITO_ALIQUOTA_NCM`; 40 avisos `DUPLICIDADE_CIU` (ICMS 30, ICMSST 7, IPI 3), o mesmo número que a planilha do analista tem; 0 `CONFLITO_CIU` |
+| NCM, conflitos | 2 `CONFLITO_ALIQUOTA_NCM`; 39 avisos `DUPLICIDADE_CIU` (ICMS 30, ICMSST 6, IPI 3); 1 `CONFLITO_CIU` (ICMSST de uma NCM, SP>SP: entrada com MVA 79 e saída com MVA 78, a mesma alíquota); 0 avisos `NCM_SEM_REGRA_NA_JORNADA` |
 | NCM_SEM_REGRA | 1 pendência, 3 itens de NFC-e de ICMS, numa NCM vendida só por NFC-e. Informativa: não bloqueia |
-| Jornada, linhas | 215 (ENTRADA 41, SAÍDA 174). ICMS 44, IPI 37, PIS 25, COF 25, CBSFED/IBSEST/IBSMUN 24 cada, ICMSST 9, II 1, DIFAL 1, FECPIC 1, trio REG 0 |
+| Jornada, linhas | 215 (ENTRADA 41, SAÍDA 174). ICMS 44, IPI 37, PIS 25, COF 25, CBSFED/IBSEST/IBSMUN 24 cada, ICMSST 9, II 1, DIFAL 1, FCPCMP 1, trio REG 0. G preenchida nas 215 (S), pela tabela do CONFAZ: os 36 CFOPs do lote estão nela |
 | Verificador de sobreposição | 0 pares |
-| Autoconferência | ok; 0 itens em 2 ou mais linhas; 0 divergências de T; 0 sem linha fora de pendência; 0 com linha e pendente; 0 itens sem o tributo enquadrados. Itens sem linha = itens em pendências: ICMS 476, PIS 1.476, COF 1.476, IPI 4.163, CBSFED/IBSEST/IBSMUN 2 cada, CBSREG/IBSERG/IBSMRG 2 cada, DIFAL 13, FECPIC 11 |
-| Conferência, leitura estrita | `itens_com_mais_de_uma_linha` = 0 em todos os tributos; `itens_sem_linha` = ICMS 466, PIS 1.468, COF 1.468, IPI 3.934, CBSFED/IBSEST/IBSMUN 2 cada, ICMSST 2 (efeito do pRedBC usado pela conferência), DIFAL 9, FECPIC 3, demais 0 |
+| Autoconferência | ok; 0 itens em 2 ou mais linhas; 0 divergências de T; 0 sem linha fora de pendência; 0 com linha e pendente; 0 itens sem o tributo enquadrados. Itens sem linha = itens em pendências: ICMS 476, PIS 1.476, COF 1.476, IPI 4.163, CBSFED/IBSEST/IBSMUN 2 cada, CBSREG/IBSERG/IBSMRG 2 cada, DIFAL 13, FCPCMP 11 |
+| Conferência, leitura estrita | `itens_com_mais_de_uma_linha` = 0 em todos os tributos; `itens_sem_linha` = ICMS 466, PIS 1.468, COF 1.468, IPI 3.934, CBSFED/IBSEST/IBSMUN 2 cada, ICMSST 2 (efeito do pRedBC usado pela conferência), DIFAL 9, FCPCMP 3, demais 0 |
 | Conferência, leitura ampla | só informativa: não bloqueia (ICMS 15 e ICMSST 3 em 2 linhas) |
 | Cobertura da saída | 168 dos 175 pares (CFOP, tributo, CST) de saída do analista com itens no lote. Os 7 que faltam são do 6102, 1 item cada, todos em PERFIL_INSEPARAVEL: IPI 52, CBSFED/IBSEST/IBSMUN 200 e CBSREG/IBSERG/IBSMRG 000. Outros 10 pares do analista (6110) não têm nota no lote e ficam fora da conta |
 | ICMS de entrada | 7 de 32 pares do analista. Dos 25 restantes, 24 têm o CST em candidatos_terceiros.json e 10 casam por CFOP espelho e CST |
 | PERFIL_INSEPARAVEL | 34 pendências |
-| Pendências por tipo | ALIQUOTA_AUSENTE 64, CADASTRO 204, CAMPO_FISCAL 1.097, CONFLITO_ALIQUOTA_NCM 2, CST_DEVOLUCAO 215, DEVOLUCAO 44, ISS_RETENCOES 1, MEMORIA_MISTA 4, NCM_SEM_REGRA 1, PARCELA_REDUZIDA 36, PERFIL_INSEPARAVEL 34, TERCEIROS_CFOP_INTERNO 1, VIGENCIA 1 |
+| Pendências por tipo | 895 no total (eram 1.704: saem as 598 descrições de NCM e as 215 de CFOP; entram 3 de II e 1 CONFLITO_CIU). ALIQUOTA_AUSENTE 64, CADASTRO 204, CAMPO_FISCAL 287, CONFLITO_ALIQUOTA_NCM 2, CONFLITO_CIU 1, CST_DEVOLUCAO 215, DEVOLUCAO 44, ISS_RETENCOES 1, MEMORIA_MISTA 4, NCM_SEM_REGRA 1, PARCELA_REDUZIDA 36, PERFIL_INSEPARAVEL 34, TERCEIROS_CFOP_INTERNO 1, VIGENCIA 1 |
 | AR (estado.jsonl) | 000001 O 104; 000001 S 50 (14 por inferência de NFC-e, 36 de devolução); 000003 S 51; 000002 S 10 (importação com EX) |
 | Concordância nas linhas casadas por (sentido, CFOP, tributo, CST, J) | 208 casadas. E, F e H 208/208; AL 205/205; AK 72/72; AR 139/208. As 69 divergências de AR são todas IBS/CBS (analista 000002; gerador 000001 em 54 e 000003 em 15): ver D6. Fora de IBS/CBS, AR é 100% |
 | K numérico | 67/74; divergem as mesmas 7 linhas do analista já conhecidas, onde vale o XML |
-| Proibições | 0 "VALIDAR"; "EXCETO" só em AR; 0 números em AL, AK, AT; 0 linhas idênticas; 0 AE reaproveitado com configuração diferente (5 itens de AE em 11 células); AM vazio em todas |
-| Tempo e memória | menos de 10 s e menos de 400 MB no piloto (medido: 7,9 a 8,9 s; 212 MB) |
+| Proibições | "VALIDAR" só na coluna D da aba NCM (12 células); "EXCETO" só em AR; 0 números em AL, AK, AT; 0 linhas idênticas; 0 AE reaproveitado com configuração diferente (5 itens de AE em 11 células); AM vazio em todas |
+| Tempo e memória | menos de 10 s e menos de 400 MB no piloto (medido em 18/12: 7,9 a 8,9 s; 212 MB. Em 21/12, 6,1 s; a memória não foi medida de novo) |
 
 **Diferenças já explicadas contra a versão 1**
 - DUPLICIDADE_CIU: a versão 1 esperava 30, só o ICMS. O certo é 40, que soma ICMSST e IPI, igual à planilha do analista.
 - Jornada 218 → 215: as 3 linhas REG do 6102 (ALL) enquadravam 124 itens sem gTribRegular e viraram PERFIL_INSEPARAVEL (SEM_TRIBUTO).
-- IPI 5102/5405/6108, DIFAL e FECPIC 6108 mantêm o número de linhas, mas agora são listas sem os produtos que aparecem também sem o tributo.
-- Autoconferência e conferência estrita: a conferência exclui a NFC-e e só conta itens com o tributo. Por isso IPI 4.163 − 229 itens SEM_TRIBUTO = 3.934; DIFAL 13 − 4 = 9; FECPIC 11 − 8 = 3.
+- IPI 5102/5405/6108, DIFAL e FCPCMP 6108 mantêm o número de linhas, mas agora são listas sem os produtos que aparecem também sem o tributo.
+- Autoconferência e conferência estrita: a conferência exclui a NFC-e e só conta itens com o tributo. Por isso IPI 4.163 − 229 itens SEM_TRIBUTO = 3.934; DIFAL 13 − 4 = 9; FCPCMP 11 − 8 = 3.
+- DUPLICIDADE_CIU 40 → 39 e CONFLITO_CIU 0 → 1 (versão 3): uma chave de ICMSST tem a mesma alíquota nos dois sentidos e MVA diferente (79 na entrada, 78 na saída). A versão 2 só comparava a alíquota e dava duplicidade; a CIU guarda a margem, então é conflito.
+- Planilha da equipe com FECPIC no lugar do FCP do diferencial: `conferir.py` passa a ler FECPIC pelo `pFCP`. No piloto, a linha FECPIC do 6108 da planilha da equipe fica sem itens (0 com candidatos; eram 6 itens pelo `pFCPUFDest`). É o que a revisão deve apontar: no cadastro, o FCP do diferencial é FCPCMP.
 - Cobertura: a versão 1 dizia que faltava só o 6110. Ela se contradiz: produto em PERFIL_INSEPARAVEL não tem linha por construção (§4.3).
 - ICMS de entrada: a versão 1 dizia que os 25 estavam em candidatos_terceiros. A afirmação era frouxa; os números certos estão na tabela.
 - AR em IBS/CBS: a versão 1 esperava 100%, o que contradiz a regra de cobertura da §4.4. A diferença é a prática da equipe (D6).
@@ -678,9 +747,13 @@ Antes de rodar, apagar `R/lida` e `R/exec/conferencia`.
 12. **J do ICMSST = pRedBCST:** é a redução da base do ST [I].
 13. **Ordem PIS e COF em blocos**, sem intercalar variantes. É mais simples e não afeta o ERP.
 14. **activeTab e autoFilter não mudam; custom.xml e webextension ficam como estão.** Mudam o mínimo possível no modelo; só a autoria do core.xml é limpa.
-15. **parametros.json fica fora do git**, junto da execução. `cfop.json` e `ncm.json` são opcionais e lidos se existirem.
+15. **parametros.json fica fora do git**, junto da execução. `motor/dados/cfop.json` está no git: é a tabela de CFOP do Anexo II do Convênio s/nº de 1970, na redação do Ajuste SINIEF 03/24 (efeitos a partir de 01.06.24), com o código 7.667 na redação do Ajuste SINIEF 39/25, lida da página do CONFAZ em 21/12/2026 e convertida por `motor/cfop.py` (619 códigos; títulos de grupo e redação anterior ficam de fora; a chave `_fonte` guarda a origem). Para atualizar: salvar a página do anexo vigente e rodar `python3 -I motor/cfop.py <pagina.html>`. `descricoes_cfop` nos parâmetros tem precedência, CFOP a CFOP. `ncm.json` continua opcional e lido se existir.
 16. **SEM_TRIBUTO é um tratamento.** O ERP enquadra pela operação, não pelo XML. Ignorar o item sem o tributo deixaria a regra calcular onde a nota não calculou.
 17. **--substituir só apaga geração anterior.** Uma saída mal apontada nunca pode apagar o lote, os parâmetros ou uma pasta alheia.
+18. **A descrição da aba NCM é o `xProd`.** A regra de 21/12/2026 pede a descrição do XML. O dicionário dizia para não usar o `xProd`; a decisão do Sergio prevalece, e a descrição oficial da NCM continua possível por `descricoes_ncm`.
+19. **Marca VALIDAR só na descrição da aba NCM.** As outras células continuam sem texto de alerta: o que falta fica vazio e P.
+20. **A conta `vII ÷ vBC` não vai para a célula.** É alíquota efetiva do item, não a nominal da NCM. Vai como sugestão na pendência.
+21. **FECPIC e FCPST só na aba NCM.** A regra de 21/12/2026 não altera o mapeamento geral. A Jornada não ganha linha desses tributos; o aviso NCM_SEM_REGRA_NA_JORNADA mostra a lacuna.
 
 ### 11.2 Decisões do dono: padrões provisórios, aguardando decisão do Sergio
 
@@ -690,9 +763,9 @@ O código segue estes padrões hoje. Cada um pode mudar com a decisão do Sergio
 |---|---|---|---|
 | D1 | O estado de cada célula fica só em arquivos ao lado (estado.jsonl, pendencias.tsv). O .xlsx não ganha aba Revisão nem cores. | Aba "Revisão" e cores, a partir de estado.jsonl (muda o modelo). | §2, §7 |
 | D2 | Produto em conflito na operação vira pendência PERFIL_INSEPARAVEL e não entra em linha. | `--separar-por-participante`: linhas por partição de produtos × participantes, com o alerta R5. | §4.3 |
-| D3 | Status inicial de toda linha gerada: "Aguardando Validação Fiscal". "Regra Aprovada Fiscalmente" é recusado (código 2). | Outro item de tbListaStatus, por `status_inicial` nos parâmetros. | §3, §5 |
+| D3 | Status inicial de toda linha gerada da Jornada: "Aguardando Validação Fiscal". "Regra Aprovada Fiscalmente" é recusado (código 2). Na aba NCM o status inicial é "Regra Criada, Pendente Validação" (decidido em 21/12/2026). | Outro item de tbListaStatus, por `status_inicial` nos parâmetros (vale para as duas abas). | §3, §5 |
 | D4 | IPI na base do ICMS: memória com "+ VAL:IPI" (ICMS_COM_IPI e ST_COM_IPI), estado S, com a pergunta C1 sobre o operando e o perfil. | Deixar I vazio e P sempre que o IPI entra na base. | §5, I |
-| D5 | DIFAL e FECPIC entram por padrão, na Jornada e na aba NCM. `--sem-difal` tira os dois. | Tirar por padrão e incluir por opção. | §2, §3, §4.1 |
+| D5 | DIFAL e FCPCMP entram por padrão, na Jornada e na aba NCM. `--sem-difal` tira os dois. O nome FCPCMP para o FCP do diferencial foi decidido em 21/12/2026. | Tirar por padrão e incluir por opção. | §2, §3, §4.1 |
 | D6 | **Perfil de UF em IBS/CBS.** O gerador aplica a regra de cobertura (o rótulo mais restrito que cobre os pares). A equipe usa 000002 (todas as UFs) nas linhas de IBS/CBS. No piloto, 69 das 208 linhas casadas divergem só por isso. | Parâmetro `perfil_uf_ibscbs` (por exemplo, o item 000002) para CBSFED, IBSEST e IBSMUN, estado S, com justificativa "prática da equipe". A sobreposição continua conferida, porque dentro da operação as listas de produtos já são disjuntas. Não implementado: hoje a chave vira aviso de parâmetro desconhecido. | §4.4, §10 |
 | D7 | **NF-e e NFC-e no IPI 5102/5405.** O mesmo produto vendido por NF-e (com o grupo IPI) e por NFC-e (sem ele) vira PERFIL_INSEPARAVEL. No piloto são 3.437 itens só no 5405. O separador natural é o grupo da nota. | `--separar-por-modelo`: separar a operação pelo modelo da nota. Exige um perfil de operação próprio para a NFC-e, porque AT deixa de ser só o CFOP; a sobreposição e a autoconferência passam a olhar o modelo. Não implementado. | §4.3, §10 |
 
@@ -701,7 +774,9 @@ O código segue estes padrões hoje. Cada um pode mudar com a decisão do Sergio
 - Excel, manual: as 9 perguntas da §10.
 - As decisões D1 a D7, conforme o Sergio decidir.
 - `--depara` de CFOP e produto de terceiros, para gerar linhas de ENTRADA.
-- `motor/dados/cfop.json` e `ncm.json` públicos no git.
+- `motor/dados/ncm.json` público no git (o `cfop.json` entrou na versão 3).
+- Linhas de FECPIC e FCPST na Jornada, se o Sergio decidir.
+- Pauta de ICMS-ST e de PIS/COFINS na aba NCM.
 - Ajustes no conferir:
   - `--destino`;
   - regras NCM de todos os tributos;

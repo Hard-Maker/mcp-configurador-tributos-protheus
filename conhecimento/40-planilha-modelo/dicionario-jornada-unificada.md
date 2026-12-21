@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-21
 fontes:
   - "Planilha: docs/(Cliente) - Mapeamento Configurador de Tributos.xlsx, lida com motor/planilha.py (layout.json e listas.json)"
 tags: [planilha-modelo, dicionario, jornada-unificada]
@@ -32,7 +32,7 @@ Letras, cabeçalhos, grupos, formatos e listas foram lidos no arquivo do modelo.
 | D | `STATUS` | DEFINIÇÃO DA REGRA | lista (`@`) | `tbListaStatus` | **Fiscal.** Situação da regra no fluxo de validação. O aceite vem do Fiscal, com registro de quem aprovou e da vigência. | Gravar o item exatamente como está na lista (um dos itens termina com espaço). Um gerador nunca marca aprovação por conta própria. |
 | E | `E/S` | DEFINIÇÃO DA REGRA | lista | `tbListaEntradaSaida` | **XML.** ENTRADA ou SAÍDA do ponto de vista da filial: combinar o tipo da nota (tpNF) com o papel da filial no documento (emitente ou destinatário). | Nota de terceiros com tpNF de saída é entrada para a filial. Gravar com acento, como na lista. |
 | F | `CFOP` | DEFINIÇÃO DA REGRA | numero | — | **XML.** CFOP da operação. Em emissão própria, o CFOP do item do XML serve de evidência. Em nota de terceiros vale o CFOP interno de entrada, que não está no XML do fornecedor. | Célula em formato Geral: o valor digitado vira número. Manter um único tipo na coluna inteira e comparar como texto com a coluna AT. |
-| G | `DESC_OP` | DEFINIÇÃO DA REGRA | texto | — | **Fiscal.** Descrição da operação aprovada para o CFOP. | Não copiar a natureza da operação da nota (natOp): ela pode abranger itens de CFOPs diferentes. |
+| G | `DESC_OP` | DEFINIÇÃO DA REGRA | texto | — | **Fiscal.** Descrição da operação aprovada para o CFOP. O gerador sugere a descrição oficial do CFOP, da tabela do CONFAZ (Anexo II do Convênio s/nº de 1970) em `motor/dados/cfop.json`. | Não copiar a natureza da operação da nota (natOp): ela pode abranger itens de CFOPs diferentes. |
 | H | `TRIBUTO` | DEFINIÇÃO DA REGRA | lista | `tbListaTributo` | **XML.** Tributo da regra, pelo código da lista. O grupo de imposto do item no XML indica o tributo; ICMS próprio, ICMS ST e crédito do Simples Nacional são linhas separadas. | Comparar pelo texto exato: `ICMS`, `ICMSST` e `ICMS SIMP.NAC` são itens diferentes. A fórmula da coluna AN usa este texto. |
 
 ## Regras de cálculo: base e alíquota (I a N)

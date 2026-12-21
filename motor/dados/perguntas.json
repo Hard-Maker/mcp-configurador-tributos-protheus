@@ -1,6 +1,6 @@
 {
   "versao": 1,
-  "descricao": "Perguntas ao Fiscal do cliente, em linguagem do Fiscal, para motor/consultar.py fiscal. Sem dado de cliente. tipos: um texto por tipo de pendência de pendencias.tsv (titulo, pergunta e o que a resposta muda na planilha). campo_fiscal: um texto por coluna da planilha para as pendências CAMPO_FISCAL; a chave é a letra da coluna da Jornada Unificada (\"AG\") ou, para a aba Regras por NCM, \"regras_ncm!\" e a letra (\"regras_ncm!D\"). Coluna sem texto aqui usa a pergunta do motor. Os textos partem das perguntas de motor/gerar.py e de motor/dados/campos.json e esperam a revisão do Sergio.",
+  "descricao": "Perguntas ao Fiscal do cliente, em linguagem do Fiscal, para motor/consultar.py fiscal. Sem dado de cliente. tipos: um texto por tipo de pendência de pendencias.tsv (titulo, pergunta e o que a resposta muda na planilha). campo_fiscal: um texto por coluna da planilha para as pendências CAMPO_FISCAL; a chave é a letra da coluna da Jornada Unificada (\"AG\") ou, para a aba Regras por NCM, \"regras_ncm!\" e a letra (\"regras_ncm!G\"). Coluna sem texto aqui usa a pergunta do motor. Os textos partem das perguntas de motor/gerar.py e de motor/dados/campos.json e esperam a revisão do Sergio.",
   "tipos": {
     "CADASTRO": {
       "titulo": "Códigos do cadastro do cliente",
@@ -58,13 +58,13 @@
       "impacto": "Decide se estas linhas de devolução ficam na planilha. Nelas, o perfil de UF e a alíquota lidos do XML passam a S (sugerido), a confirmar."
     },
     "CONFLITO_ALIQUOTA_NCM": {
-      "titulo": "Mesma NCM com alíquotas diferentes",
-      "pergunta": "Para a mesma NCM, tributo, par de UF, origem da mercadoria e sentido, os XMLs trazem alíquotas diferentes e nenhum campo do XML separa os casos. Qual alíquota vale?",
-      "impacto": "Define a linha que fica na aba Regras por NCM. Enquanto isso, a aba mantém todas as alíquotas observadas, como alternativas."
+      "titulo": "Mesma NCM com alíquota, MVA ou pauta diferente",
+      "pergunta": "Para a mesma NCM, tributo, par de UF, origem da mercadoria e sentido, os XMLs trazem mais de uma alíquota, MVA ou pauta, e nenhum campo do XML separa os casos. Qual vale?",
+      "impacto": "Define a linha que fica na aba Regras por NCM. Enquanto isso, a aba mantém uma linha por variação observada, cada uma com a marca VALIDAR na coluna DESCRIÇÃO."
     },
     "CONFLITO_CIU": {
-      "titulo": "Entrada e saída com alíquotas diferentes na mesma NCM",
-      "pergunta": "Para a mesma NCM, tributo, par de UF e origem, a alíquota da entrada é diferente da alíquota da saída. O cadastro da regra adicional por NCM (CIU) não distingue entrada de saída, e as linhas conflitam. Qual alíquota vale?",
+      "titulo": "Entrada e saída diferentes na mesma NCM",
+      "pergunta": "Para a mesma NCM, tributo, par de UF e origem, a alíquota, a MVA ou a pauta da entrada é diferente da saída. O cadastro da regra adicional por NCM (CIU) não distingue entrada de saída, e as linhas conflitam. Qual vale?",
       "impacto": "Define qual linha da aba Regras por NCM vale no cadastro. Hoje a aba mantém as linhas de entrada e de saída."
     },
     "NCM_SEM_REGRA": {
@@ -104,7 +104,7 @@
     },
     "G": {
       "titulo": "Descrição da operação",
-      "pergunta": "Qual é a descrição oficial da operação de cada CFOP listado? A natureza da operação da nota (natOp) não serve, porque pode abranger CFOPs diferentes."
+      "pergunta": "O CFOP não está na tabela de CFOP do CONFAZ que o gerador usa. Qual é a descrição oficial da operação de cada CFOP listado? A natureza da operação da nota (natOp) não serve, porque pode abranger CFOPs diferentes."
     },
     "I": {
       "titulo": "Base de cálculo (memória)",
@@ -198,17 +198,17 @@
       "titulo": "Indicador de operação",
       "pergunta": "Qual é o indicador de operação da reforma tributária (local de incidência)?"
     },
-    "regras_ncm!D": {
-      "titulo": "Descrição da NCM",
-      "pergunta": "Qual é a descrição oficial vigente de cada NCM listada? A descrição do produto na nota (xProd) não serve."
+    "regras_ncm!F": {
+      "titulo": "Alíquota do Imposto de Importação",
+      "pergunta": "O XML traz a base e o valor do Imposto de Importação, mas não a alíquota. Qual é a alíquota de cada NCM listada? A conta valor ÷ base observada nos XMLs está na sugestão de cada pendência, em pendencias.tsv."
     },
     "regras_ncm!G": {
       "titulo": "MVA",
-      "pergunta": "O XML traz mais de um valor de MVA (pMVAST) para a mesma chave, ou nenhum. Qual MVA vale?"
+      "pergunta": "O XML traz ICMS-ST sem o percentual de MVA (pMVAST) nas NCMs listadas. Qual MVA vale, ou a base do ST é por pauta ou preço tabelado?"
     },
     "regras_ncm!H": {
       "titulo": "Pauta",
-      "pergunta": "Há valor de pauta para alguma NCM desta aba? O XML não informa."
+      "pergunta": "Há valor de pauta para alguma NCM desta aba, além dos que o XML trouxe? A coluna só sai preenchida quando o XML informa o valor por unidade (vUnid do IPI)."
     },
     "regras_ncm!I": {
       "titulo": "Majoração",

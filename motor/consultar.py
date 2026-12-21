@@ -408,7 +408,7 @@ def texto_resumo(geracao: dict) -> str:
     for nome in sorted(por_grupo):
         g = por_grupo[nome]
         linhas.append("    %s: %d item(ns) em %d documento(s)" % (nome, g.get("itens", 0), g.get("documentos", 0)))
-    linhas.append("  DIFAL e FECPIC: %s" % ("não gerados (--sem-difal)" if escopo.get("sem_difal") else "incluídos"))
+    linhas.append("  DIFAL e FCPCMP: %s" % ("não gerados (--sem-difal)" if escopo.get("sem_difal") else "incluídos"))
 
     linhas.append("")
     linhas.append("Linhas geradas")
@@ -421,6 +421,9 @@ def texto_resumo(geracao: dict) -> str:
         por_sentido = _contagem(contagens.get(sentidos) or {})
         if por_sentido:
             linhas.append("    por sentido: %s" % por_sentido)
+        if aba == "regras_ncm" and contagens.get("ncm_com_validar"):
+            linhas.append("    com VALIDAR na descrição: %d (cada uma tem a sua pendência)"
+                          % contagens["ncm_com_validar"])
 
     por_tipo = collections.Counter(p["tipo"] for p in geracao["pendencias"])
     linhas.append("")
@@ -899,7 +902,7 @@ def _escopo_do_fiscal(geracao):
               "- Período: %s" % _periodo_do_escopo(escopo),
               "- XMLs lidos: %s" % xmls,
               "- Itens: %s" % escopo.get("itens", 0),
-              "- DIFAL e FECPIC: %s" % ("não gerados (--sem-difal)" if escopo.get("sem_difal") else "incluídos")]
+              "- DIFAL e FCPCMP: %s" % ("não gerados (--sem-difal)" if escopo.get("sem_difal") else "incluídos")]
     if por_aba:
         linhas.append("- Linhas na planilha: %s" % "; ".join(
             "%s %s" % (_nome_da_aba(aba), por_aba[aba]) for aba in sorted(por_aba, key=_ordem_aba)))

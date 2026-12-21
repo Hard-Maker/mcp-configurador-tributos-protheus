@@ -84,7 +84,7 @@
       "lista_apoio": null,
       "formato": "General",
       "origem": "fiscal",
-      "criterio": "Descrição da operação aprovada para o CFOP.",
+      "criterio": "Descrição da operação aprovada para o CFOP. O gerador sugere a descrição oficial do CFOP, da tabela do CONFAZ (Anexo II do Convênio s/nº de 1970) em motor/dados/cfop.json.",
       "cuidado": "Não copiar a natureza da operação da nota (natOp): ela pode abranger itens de CFOPs diferentes."
     },
     {
@@ -672,7 +672,7 @@
       "lista_apoio": null,
       "formato": "@",
       "origem": "fiscal",
-      "criterio": "Situação da combinação no fluxo de validação; o aceite formal e a vigência vêm do Fiscal.",
+      "criterio": "Situação da combinação no fluxo de validação; o aceite formal e a vigência vêm do Fiscal. Linha gerada sai como `Regra Criada, Pendente Validação`.",
       "cuidado": "Gravar o item exato da lista. Um gerador nunca marca aprovação por conta própria."
     },
     {
@@ -699,9 +699,9 @@
       "lista": null,
       "lista_apoio": null,
       "formato": "@",
-      "origem": "cadastro",
-      "criterio": "Descrição vigente da NCM na tabela oficial.",
-      "cuidado": "Não usar xProd: ele descreve o item da nota, não a NCM."
+      "origem": "xml",
+      "criterio": "Descrição do produto na nota (xProd), a mais frequente entre os itens da linha. Com `descricoes_ncm` nos parâmetros, vale a descrição informada para a NCM.",
+      "cuidado": "O xProd descreve o item da nota, não a NCM. A célula leva no fim a marca `VALIDAR REGRA POR NCM E CONDIÇÕES DA OPERAÇÃO.` quando o XML não informa algum campo da linha, e `VALIDAR: MESMO CENÁRIO COM ALÍQUOTA, MVA OU PAUTA DIFERENTE.` quando a mesma chave tem mais de uma linha."
     },
     {
       "aba": "Regras por NCM",
@@ -714,7 +714,7 @@
       "lista_apoio": null,
       "formato": "@",
       "origem": "xml",
-      "criterio": "Tributo da linha, pelo código da lista. Distinguir ICMS próprio, ST e crédito do Simples.",
+      "criterio": "Tributo da linha, pelo código da lista: ICMS, ICMSST, FECPIC (FCP do ICMS próprio), FCPST, IPI, II, DIFAL e FCPCMP (FCP do diferencial de alíquotas).",
       "cuidado": "Usar o código exato da lista (por exemplo `ICMSST`, sem espaço)."
     },
     {
@@ -728,8 +728,8 @@
       "lista_apoio": null,
       "formato": "0.00",
       "origem": "xml",
-      "criterio": "Alíquota em pontos percentuais (pICMS, no caso do ICMS): 18 representa 18%.",
-      "cuidado": "Convenção diferente da coluna K da Jornada, que usa fração. Se o mesmo recorte tiver mais de uma alíquota, manter todas as alternativas para decisão fiscal."
+      "criterio": "Alíquota em pontos percentuais (pICMS, no caso do ICMS): 18 representa 18%. Em branco no II, que não traz alíquota no XML, e na linha de pauta.",
+      "cuidado": "Convenção diferente da coluna K da Jornada, que usa fração. Se a mesma chave tiver mais de uma alíquota, manter uma linha para cada, para decisão fiscal."
     },
     {
       "aba": "Regras por NCM",
@@ -741,9 +741,9 @@
       "lista": null,
       "lista_apoio": null,
       "formato": "0.00",
-      "origem": "fora-do-piloto",
-      "criterio": "Margem de valor agregado da substituição tributária, em pontos percentuais.",
-      "cuidado": "Fora do piloto. Não copiar pMVAST para linha de ICMS próprio."
+      "origem": "xml",
+      "criterio": "Margem de valor agregado da substituição tributária (pMVAST), em pontos percentuais. Só em linha de ICMSST.",
+      "cuidado": "Não copiar pMVAST para linha de ICMS próprio. ICMS-ST sem pMVAST no XML fica em branco, com a marca VALIDAR na descrição. MVA diferente na mesma chave gera uma linha para cada."
     },
     {
       "aba": "Regras por NCM",
@@ -755,9 +755,9 @@
       "lista": null,
       "lista_apoio": null,
       "formato": "@",
-      "origem": "fiscal",
-      "criterio": "Valor de pauta, quando a parametrização aprovada usar pauta.",
-      "cuidado": "Preservar a parametrização aprovada e sua vigência. Coluna formatada como texto."
+      "origem": "xml",
+      "criterio": "Valor de pauta por unidade tributável. O gerador só preenche com o vUnid do IPI; pauta de ICMS-ST não vem no XML e fica para o Fiscal.",
+      "cuidado": "Preservar a parametrização aprovada e sua vigência. A célula do modelo é formatada como texto; o valor do XML é gravado como número."
     },
     {
       "aba": "Regras por NCM",

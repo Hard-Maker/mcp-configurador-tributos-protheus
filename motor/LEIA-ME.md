@@ -51,6 +51,7 @@ python3 -I motor/cenarios.py xmls <cenarios.json> <zip-ou-pasta-de-xml> <pasta-d
 | `gerar.py` | Pasta de execução com `itens.jsonl`; modelo em `docs/`; `parametros.json` com o nome do cliente e o código da filial | `geracao/`: a planilha `.xlsx` preenchida, `linhas.json`, `estado.jsonl`, `pendencias.tsv`, `perfis.json`, `candidatos_terceiros.json`, `resumo.json` | `ESPECIFICACAO-GERAR.md` |
 | `consultar.py` | Pasta de execução; subcomandos `resumo`, `pendencias`, `estado`, `itens`, `fiscal` e `revisao` | Texto na tela (ou JSON, com `--json`); `fiscal` grava `<exec>/pendencias-para-o-fiscal.md` e `revisao` grava `<exec>/revisao.md`. Não altera nenhuma saída dos outros scripts. | `docs/especificacoes/2026-12-19-skill-portatil.md` |
 | `cenarios.py` | Planilha de mapeamento (`regras`); pasta de execução (`referencias`); `cenarios.json` e modelo em `docs/` (`gerar`); `cenarios.json` e lote (`xmls`) | `regras` e `referencias`: JSON; `gerar`: a planilha `.xlsx` com as abas Orientação, Painel de Gestão (fórmulas montadas para as empresas, responsáveis e pessoas) e Cenários de testes; `xmls`: `<chave>.xml` e `indice.csv`. Pessoa física sai sem CPF | `skills/cenarios-de-teste/` |
+| `cfop.py` | Página do Anexo II do Convênio s/nº de 1970 (tabela de CFOP), salva do site do CONFAZ | `dados/cfop.json`: a descrição oficial de cada CFOP, que o `gerar.py` usa na coluna DESC_OP da Jornada. Não acessa a rede. Rodar de novo quando um Ajuste SINIEF mudar o anexo | `ESPECIFICACAO-GERAR.md` |
 | `xlsx.py` | — | Gravação do `.xlsx` a partir de uma cópia do modelo, sem tocar no original, e conferência do pacote gravado | `ESPECIFICACAO-GERAR.md` |
 | `comum.py` | — | Funções compartilhadas (números, textos, leitura dos arquivos) | — |
 
@@ -75,6 +76,7 @@ python3 -I motor/testes/test_planilha.py
 python3 -I motor/testes/test_conferir.py
 python3 -I motor/testes/test_xlsx.py
 python3 -I motor/testes/test_gerar.py
+python3 -I motor/testes/test_cfop.py
 python3 -I motor/testes/test_consultar.py
 python3 -I motor/testes/test_cenarios.py
 python3 -I motor/testes/test_plugin.py

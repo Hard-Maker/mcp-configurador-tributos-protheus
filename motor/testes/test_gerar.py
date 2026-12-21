@@ -48,7 +48,7 @@ def item(**campos):
         "uf_origem": "SP", "uf_destino": "SP", "indFinal": "0", "natOp": "Venda",
         "emit": {"CNPJ": FILIAL, "UF": "SP", "CRT": "3"},
         "dest": {"CNPJ": CLIENTE, "UF": "SP", "indIEDest": "1"},
-        "NCM": NCM, "cProd": "101", "nDup": 1, "tPag": ["15"], "vProd": "100.00",
+        "NCM": NCM, "cProd": "101", "xProd": "PRODUTO FICTICIO", "nDup": 1, "tPag": ["15"], "vProd": "100.00",
         "ICMS": {"grupo": "ICMS00", "orig": "0", "CST": "00", "vBC": "100.00", "pICMS": "18.00", "vICMS": "18.00"},
         "IPI": {"grupo": "IPINT", "CST": "53", "cEnq": "999"},
         "PIS": {"grupo": "PISAliq", "CST": "01", "vBC": "82.00", "pPIS": "1.6500"},
@@ -116,7 +116,7 @@ class G1Tratamento(unittest.TestCase):
         difal = item(ICMSUFDest={"pICMSUFDest": "18.00", "vICMSUFDest": "5.00", "pFCPUFDest": "0.00",
                                  "vFCPUFDest": "0.00"})
         self.assertEqual(self.T(difal, "DIFAL"), ("POSITIVO",))
-        self.assertEqual(self.T(difal, "FECPIC"), ("ZERO",))
+        self.assertEqual(self.T(difal, "FCPCMP"), ("ZERO",))
 
     def test_universo_do_tributo(self):
         nomes = [t for t, _ in gerar.tributos_do_item(item(ICMS={"CST": None, "CSOSN": "102"}), gerar.ORDEM_TRIBUTOS)]
@@ -321,9 +321,98 @@ class G9RegrasPorNcm(unittest.TestCase):
         return gerar.montar_ncm(acc, contexto(sem_difal=sem_difal))
 
     def test_conflito_de_aliquota(self):
-        linhas, pendencias, _ = self.ncm([item(), item(ICMS={"pICMS": "12.00"})])
-        self.assertEqual([(l["tributo"], l["aliquota"]) for l in linhas], [("ICMS", "12"), ("ICMS", "18")])
+        linhas, pendencias, _ = self.ncm([item(), item(ICMS={"pICMS": "12.00"}), item(NCM="01012900")])
+        self.assertEqual([(l["ncm"], l["tributo"], l["aliquota"]) for l in linhas],
+                         [(NCM, "ICMS", "12"), (NCM, "ICMS", "18"), ("01012900", "ICMS", "18")])
         self.assertEqual([p["tipo"] for p in pendencias], ["CONFLITO_ALIQUOTA_NCM"])
+        self.assertIn("alíquota 12; alíquota 18", pendencias[0]["pergunta"])
+        self.assertEqual([v["itens"] for v in pendencias[0]["variacoes"]], [1, 1])
+        em_conflito, em_conflito_2, sozinha = (l["celulas"]["D"] for l in linhas)
+        for d in (em_conflito, em_conflito_2):
+            self.assertEqual((d.valor, d.estado), ("PRODUTO FICTICIO | " + gerar.VALIDAR_CONFLITO, "S"))
+        self.assertEqual((sozinha.valor, sozinha.estado, sozinha.origem), ("PRODUTO FICTICIO", "O", "xml"))
+        self.assertEqual([l["conflito"] for l in linhas], [True, True, False])
+
+    def test_situacao_e_descricao(self):
+        itens = [item(xProd="CAFE  TORRADO 500G"), item(xProd="CAFE TORRADO 500G"), item(xProd="CAFE MOIDO"),
+                 item(NCM="01012900", xProd=None)]
+        linhas, _, _ = self.ncm(itens)
+        com, sem = linhas
+        self.assertEqual({l["celulas"]["B"].valor for l in linhas}, {"Regra Criada, Pendente Validação"})
+        self.assertEqual(com["celulas"]["B"].estado, "S")
+        d = com["celulas"]["D"]
+        self.assertEqual((d.valor, d.estado), ("CAFE TORRADO 500G (e mais 1 descrição)", "O"))
+        self.assertEqual((sem["celulas"]["D"].valor, sem["celulas"]["D"].estado), (gerar.VALIDAR_NCM, "S"))
+        acc = gerar.acumular(itens, FILIAL)
+        informada, _, _ = gerar.montar_ncm(acc, contexto(descricoes_ncm={NCM: " Cavalos reprodutores "}))
+        d = informada[0]["celulas"]["D"]
+        self.assertEqual((d.valor, d.estado, d.origem), ("Cavalos reprodutores", "S", "parâmetro"))
+        aguardando, _, _ = gerar.montar_ncm(acc, contexto(status_inicial="Aguardando Validação Fiscal"))
+        self.assertEqual(aguardando[0]["celulas"]["B"].valor, "Aguardando Validação Fiscal")
+
+    def test_uma_linha_por_mva(self):
+        st = {"CST": "10", "pICMSST": "18.00", "vICMSST": "1.00", "modBCST": "4"}
+        itens = [item(ICMS=dict(st, pMVAST="40.00")), item(ICMS=dict(st, pMVAST="50.0000")),
+                 item(NCM="01012900", ICMS=dict(st, modBCST="6"))]
+        linhas, pendencias, _ = self.ncm(itens)
+        sts = [l for l in linhas if l["tributo"] == "ICMSST"]
+        self.assertEqual([(l["ncm"], l["aliquota"], l["mva"]) for l in sts],
+                         [(NCM, "18", "40"), (NCM, "18", "50"), ("01012900", "18", None)])
+        self.assertEqual([(comum.num(l["celulas"]["G"].valor), l["celulas"]["G"].estado) for l in sts[:2]],
+                         [("40", "O"), ("50", "O")])
+        self.assertEqual([(p["tipo"], p["tributo"]) for p in pendencias], [("CONFLITO_ALIQUOTA_NCM", "ICMSST")])
+        self.assertIn("alíquota 18 MVA 40; alíquota 18 MVA 50", pendencias[0]["pergunta"])
+        for l in sts[:2]:
+            self.assertTrue(l["celulas"]["D"].valor.endswith(gerar.VALIDAR_CONFLITO))
+        sem_mva = sts[2]["celulas"]
+        self.assertEqual((sem_mva["G"].valor, sem_mva["G"].estado), (None, "P"))
+        self.assertIn("modBCST=6", sem_mva["G"].pergunta)
+        self.assertEqual(sem_mva["D"].valor, "PRODUTO FICTICIO | " + gerar.VALIDAR_NCM)
+        self.assertEqual(gerar.verificar_ncm([], linhas)[0], [])
+
+    def test_fcp_proprio_fcp_st_e_ii(self):
+        fcp = item(ICMS={"CST": "10", "pICMSST": "20.00", "vICMSST": "1.00", "pMVAST": "40.00", "pFCP": "2.0000",
+                         "vFCP": "2.00", "pFCPST": "1.00", "vFCPST": "0.50"})
+        importado = dict(sentido="ENTRADA", grupo="PROPRIA_ENTRADA", CFOP="3102", uf_origem="EX", NCM="01012900",
+                         ICMS={"orig": "1"})
+        itens = [fcp, item(II={"vBC": "100.00", "vII": "14.00"}, **importado),
+                 item(II={"vBC": "200.00", "vII": "28.00"}, **importado),
+                 item(II={"vBC": "0.00", "vII": "0.00"}, NCM="01013000")]
+        linhas, pendencias, _ = self.ncm(itens)
+        por = {(l["ncm"], l["tributo"]): l for l in linhas}
+        self.assertEqual(sorted(t for n, t in por if n == NCM), ["FCPST", "FECPIC", "ICMS", "ICMSST"])
+        self.assertEqual([l["tributo"] for l in linhas if l["ncm"] == NCM], ["ICMS", "ICMSST", "FECPIC", "FCPST"])
+        for chave, aliquota in (((NCM, "FECPIC"), "2"), ((NCM, "FCPST"), "1")):
+            c = por[chave]["celulas"]
+            self.assertEqual((comum.num(c["F"].valor), c["F"].estado), (aliquota, "O"))
+            self.assertIn(c["E"].valor, modelo().listas["tbListaTributo"])
+            self.assertNotIn("G", c)
+            self.assertNotIn("VALIDAR", c["D"].valor)
+        ii = por[("01012900", "II")]
+        self.assertEqual((ii["sentido"], ii["uf_origem"], ii["orig"], ii["aliquota"], ii["grupo"].ev.itens),
+                         ("ENTRADA", "EX", "1", None, 2))
+        f = ii["celulas"]["F"]
+        self.assertEqual((f.valor, f.estado, f.sugestao), (None, "P", "vII ÷ vBC no lote: 14 (2 itens)"))
+        self.assertEqual(ii["celulas"]["D"].valor, "PRODUTO FICTICIO | " + gerar.VALIDAR_NCM)
+        self.assertNotIn(("01013000", "II"), por)
+        self.assertEqual(pendencias, [])
+
+    def test_pauta_do_ipi(self):
+        pauta = item(uTrib="LT", IPI={"CST": "50", "qUnid": "10.0000", "vUnid": "0.5000", "vIPI": "5.00"})
+        linhas, pendencias, _ = self.ncm([pauta, item(IPI={"CST": "50", "qUnid": "1.0000", "vUnid": "0.0000"})])
+        ipi = [l for l in linhas if l["tributo"] == "IPI"]
+        self.assertEqual([(l["aliquota"], l["pauta"]) for l in ipi], [(None, "0.5")])
+        c = ipi[0]["celulas"]
+        self.assertNotIn("F", c)
+        self.assertEqual((comum.num(c["H"].valor), c["H"].estado, c["H"].observados), ("0.5", "O", {"uTrib=LT": 1}))
+        self.assertEqual(c["D"].valor, "PRODUTO FICTICIO")
+        self.assertEqual(pendencias, [])
+        percentual = item(IPI={"CST": "50", "pIPI": "5.00"})
+        linhas, pendencias, _ = self.ncm([pauta, percentual])
+        self.assertEqual([(l["aliquota"], l["pauta"]) for l in linhas if l["tributo"] == "IPI"],
+                         [(None, "0.5"), ("5", None)])
+        self.assertEqual([p["tributo"] for p in pendencias], ["IPI"])
+        self.assertIn("pauta 0.5; alíquota 5", pendencias[0]["pergunta"])
 
     def test_nomes_da_lista_e_mva(self):
         st = item(ICMS={"CST": "10", "pICMSST": "18.00", "vICMSST": "1.00", "pMVAST": "81.4634"},
@@ -331,12 +420,12 @@ class G9RegrasPorNcm(unittest.TestCase):
                               "vFCPUFDest": "1.00"})
         linhas, _, _ = self.ncm([st])
         tributos = {l["tributo"]: l for l in linhas}
-        self.assertEqual(sorted(tributos), ["DIFAL", "FECPIC", "ICMS", "ICMSST"])
+        self.assertEqual(sorted(tributos), ["DIFAL", "FCPCMP", "ICMS", "ICMSST"])
         for nome in tributos:
             self.assertIn(tributos[nome]["celulas"]["E"].valor, modelo().listas["tbListaTributo"])
         g = tributos["ICMSST"]["celulas"]["G"]
         self.assertEqual((comum.num(g.valor), g.estado), ("81.4634", "O"))
-        self.assertEqual(comum.num(tributos["FECPIC"]["celulas"]["F"].valor), "2")
+        self.assertEqual(comum.num(tributos["FCPCMP"]["celulas"]["F"].valor), "2")
         sem, _, _ = self.ncm([st], sem_difal=True)
         self.assertEqual(sorted({l["tributo"] for l in sem}), ["ICMS", "ICMSST"])
 
@@ -392,7 +481,7 @@ class G10Estado(unittest.TestCase):
         for e in r.estado:
             if e["estado"] == "P":
                 self.assertIsNone(e["valor"], e["celula"])
-            if isinstance(e["valor"], str):
+            if isinstance(e["valor"], str) and (e["aba"], e["coluna"]) not in gerar.TEXTO_LIVRE:
                 self.assertNotIn("VALIDAR", e["valor"].upper())
                 if "EXCETO" in comum.chave_texto(e["valor"]):
                     self.assertEqual(e["coluna"], "AR")
@@ -469,8 +558,8 @@ class G11Execucao(ComPasta):
     def test_sem_difal(self):
         com = gerar.processar(self.pasta, modelo(), gerar.ler_parametros(None))
         sem = gerar.processar(self.pasta, modelo(), gerar.ler_parametros(None), sem_difal=True)
-        self.assertTrue({"DIFAL", "FECPIC"} <= {l["tributo"] for l in com.jornada + com.ncm})
-        self.assertFalse({"DIFAL", "FECPIC"} & {l["tributo"] for l in sem.jornada + sem.ncm})
+        self.assertTrue({"DIFAL", "FCPCMP"} <= {l["tributo"] for l in com.jornada + com.ncm})
+        self.assertFalse({"DIFAL", "FCPCMP"} & {l["tributo"] for l in sem.jornada + sem.ncm})
         self.assertEqual(sem.falhas, [])
 
     @unittest.skipUnless(TEM_XLSX, "motor/xlsx.py ainda não existe")
@@ -488,6 +577,78 @@ class G11Execucao(ComPasta):
         codigo, _ = self.rodar(self.pasta, "--saida", a, "--substituir")
         self.assertEqual(codigo, gerar.OK)
         self.assertFalse(os.path.exists(a + ".tmp"))
+
+
+class G16RegraPorNcmDePontaAPonta(ComPasta):
+    """FCP próprio, FCP-ST, II e pauta do IPI, da leitura do item até a planilha gravada."""
+
+    def setUp(self):
+        self.pasta = tempfile.mkdtemp()
+        st = {"CST": "10", "pICMSST": "18.00", "vICMSST": "1.00", "vBCST": "140.00", "modBCST": "4"}
+        preparar(self.pasta, lote() + [
+            item(cProd="201", NCM="02011000", xProd="=CARNE COM FCP", CFOP="5401",
+                 ICMS=dict(st, pMVAST="40.00", pFCP="2.00", vFCP="2.00", pFCPST="2.00", vFCPST="0.80")),
+            item(cProd="202", NCM="02011000", xProd="=CARNE COM FCP", CFOP="5401",
+                 ICMS=dict(st, pMVAST="50.00", pFCP="2.00", vFCP="2.00", pFCPST="2.00", vFCPST="0.80")),
+            item(cProd="203", NCM="22021000", xProd="REFRIGERANTE", uTrib="LT", CFOP="5101",
+                 IPI={"CST": "50", "qUnid": "10.0000", "vUnid": "0.5000", "vIPI": "5.00"}),
+            item(cProd="204", NCM="84713012", xProd="NOTEBOOK", CFOP="3102", sentido="ENTRADA",
+                 grupo="PROPRIA_ENTRADA", uf_origem="EX", dest={"idEstrangeiro": "X1", "UF": "EX", "CNPJ": None},
+                 ICMS={"orig": "1"}, II={"vBC": "1000.00", "vII": "160.00", "vDespAdu": "0.00", "vIOF": "0.00"}),
+        ])
+
+    def test_processar(self):
+        r = gerar.processar(self.pasta, modelo(), gerar.ler_parametros(None))
+        self.assertEqual(r.falhas, [])
+        self.assertTrue(r.autoconferencia["ok"])
+        self.assertEqual(list(r.resumo["contagens"]["ncm_por_tributo"]),
+                         ["ICMS", "ICMSST", "FECPIC", "FCPST", "IPI", "II", "DIFAL", "FCPCMP"])
+        self.assertEqual(r.resumo["versao_gerador"], "gerar/2")
+        self.assertEqual(r.resumo["contagens"]["ncm_com_validar"], 3)   # duas MVAs em conflito e o II
+        avisos = {(a["tipo"], a.get("tributo")) for a in r.resumo["avisos"]}
+        self.assertIn(("NCM_SEM_REGRA_NA_JORNADA", "FECPIC"), avisos)
+        self.assertIn(("NCM_SEM_REGRA_NA_JORNADA", "FCPST"), avisos)
+        self.assertNotIn(("NCM_SEM_REGRA_NA_JORNADA", "ICMS"), avisos)
+        json_das_linhas = {l["id"]: gerar._linha_json(l) for l in r.ncm}
+        st = [l for l in json_das_linhas.values() if l["tributo"] == "ICMSST"]
+        self.assertEqual(sorted((l["mva"], l["validar"]) for l in st), [("40", True), ("50", True)])
+        ii = [l for l in json_das_linhas.values() if l["tributo"] == "II"]
+        self.assertEqual([(l["aliquota"], l["validar"], l["evidencia"]["observados"]) for l in ii],
+                         [(None, True, {"16": 1})])
+        # cada VALIDAR da aba tem a sua pendência: a célula vazia ou o conflito
+        marcadas = {l["id"] for l in r.ncm if l["celulas"]["D"].alerta}
+        cobertas = set()
+        for p in r.pendencias:
+            if p["aba"] == "regras_ncm" and p["tipo"] in ("CONFLITO_ALIQUOTA_NCM", "CAMPO_FISCAL") and p["linha_id"]:
+                cobertas.update(p["linha_id"].split(","))
+        self.assertTrue(marcadas and marcadas <= cobertas, marcadas - cobertas)
+
+    @unittest.skipUnless(TEM_XLSX, "motor/xlsx.py ainda não existe")
+    def test_planilha_gravada(self):
+        saida = os.path.join(self.pasta, "geracao")
+        comum.gravar_json(os.path.join(self.pasta, "parametros.json"), {"cliente": "Teste"})
+        codigo, erro = self.rodar(self.pasta, "--saida", saida)
+        self.assertEqual(codigo, gerar.OK, erro)
+        lida = gerar.planilha.montar_saidas(os.path.join(saida, "Teste" + gerar.SUFIXO_XLSX))
+        registros = [{col: c.get("valor") for col, c in reg["colunas"].items()}
+                     for reg in lida["regras_ncm.json"]["registros"]]
+        por = collections.defaultdict(list)
+        for reg in registros:
+            por[(reg["C"], reg["E"])].append(reg)
+        self.assertEqual({reg["B"] for reg in registros}, {"Regra Criada, Pendente Validação"})
+        self.assertEqual(sorted((reg["F"], reg["G"]) for reg in por[("02011000", "ICMSST")]), [(18, 40), (18, 50)])
+        for reg in por[("02011000", "ICMSST")]:
+            self.assertEqual(reg["D"], "=CARNE COM FCP | " + gerar.VALIDAR_CONFLITO)
+        self.assertEqual([(reg["F"], reg["G"]) for reg in por[("02011000", "FECPIC")]], [(2, None)])
+        self.assertEqual([(reg["F"], reg["G"]) for reg in por[("02011000", "FCPST")]], [(2, None)])
+        ipi = por[("22021000", "IPI")]
+        self.assertEqual([(reg["F"], reg["H"], reg["D"]) for reg in ipi], [(None, 0.5, "REFRIGERANTE")])
+        ii = por[("84713012", "II")]
+        self.assertEqual([(reg["A"], reg["F"], reg["J"], reg["K"], reg["L"], reg["D"]) for reg in ii],
+                         [("ENTRADA", None, "EX", "SP", "1", "NOTEBOOK | " + gerar.VALIDAR_NCM)])
+        jornada_lida = lida["jornada.json"]["registros"]
+        descricoes = {reg["colunas"]["F"]["valor"]: reg["colunas"].get("G", {}).get("valor") for reg in jornada_lida}
+        self.assertEqual(descricoes[5101], "Venda de produção do estabelecimento.")
 
 
 # --------------------------------------------------------------- revisão
@@ -629,11 +790,33 @@ class G14Travas(unittest.TestCase):
         linha = dict(icms, celulas=dict(icms["celulas"], J=gerar.observado(Decimal("0.1"), "x")))
         self.assertTrue(any("J > 0" in f for f in gerar.verificar_celulas([linha], [], ctx)))
 
+    def test_texto_livre_so_na_descricao(self):
+        ctx = contexto()
+        itens = [item(xProd="KIT TODOS EXCETO TAMPA"), item(ICMS={"pICMS": "12.00"}, xProd="KIT TODOS EXCETO TAMPA")]
+        ncm, _, _ = gerar.montar_ncm(gerar.acumular(itens, FILIAL), ctx)
+        self.assertIn("VALIDAR", ncm[0]["celulas"]["D"].valor)
+        self.assertEqual(gerar.verificar_celulas([], ncm, ctx), [])
+        fora = dict(ncm[0], celulas=dict(ncm[0]["celulas"], J=gerar.observado("VALIDAR", "x")))
+        self.assertTrue(any("VALIDAR na célula" in f for f in gerar.verificar_celulas([], [fora], ctx)))
+        linhas, _, _, _ = jornada([item()])
+        g = celula(linhas, "ICMS", "G", "5102")
+        self.assertEqual((g.estado, g.valor[:55]), ("S", "Venda de mercadoria adquirida ou recebida de terceiros,"))
+        exceto = dict(linhas[0], celulas=dict(linhas[0]["celulas"], G=gerar.sugerido("Venda, exceto a de ativo", "x")))
+        self.assertEqual(gerar.verificar_celulas([exceto], [], ctx), [])
+
     def test_chave_ncm_repetida_e_sobreposicao_por_participante(self):
         acc = gerar.acumular([item()], FILIAL)
         ncm, _, _ = gerar.montar_ncm(acc, contexto())
         falhas, _ = gerar.verificar_ncm([], ncm + ncm)
         self.assertEqual(len(falhas), 1)
+        jornada_icms, _, _, _ = jornada([item()])
+        _, avisos = gerar.verificar_ncm(jornada_icms, ncm)
+        self.assertEqual(avisos, [])
+        fcp = item(ICMS={"pFCP": "2.00", "vFCP": "2.00"})
+        ncm, _, _ = gerar.montar_ncm(gerar.acumular([fcp], FILIAL), contexto())
+        _, avisos = gerar.verificar_ncm(jornada_icms, ncm)
+        self.assertEqual([(a["tipo"], a["tributo"], a["linhas"]) for a in avisos],
+                         [("NCM_SEM_REGRA_NA_JORNADA", "FECPIC", 1)])
         base = {"tributo": "ICMS", "cfop": "5102", "ar": None, "produtos": "ALL"}
         separadas = [dict(base, id="A", participantes=["1"]), dict(base, id="B", participantes=["2"])]
         self.assertEqual(gerar.verificar_sobreposicao(separadas), 0)

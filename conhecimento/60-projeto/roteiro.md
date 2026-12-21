@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-19
+revisao: 2026-12-21
 fontes: []
 tags: [projeto, roteiro]
 ---
@@ -40,6 +40,10 @@ Os pontos de partida eram:
 - Campos que o XML não informa (financeiro, escrituração, livro) saem como pendentes do Fiscal.
 - Gravar `.xlsx` preservando fórmulas, validações e tabelas. Ver [[cuidados-para-gerar-a-planilha]].
 
+## O que mudou no gerador em 21/12/2026
+
+Versão 3 da especificação, decidida em [[2026-12-21-regra-de-levantamento-por-ncm]]: a aba Regras por NCM segue a regra de [[levantamento-de-regras-por-ncm]] (oito tributos, uma linha por variação de alíquota, MVA e pauta, descrição do XML com a marca VALIDAR, status "Regra Criada, Pendente Validação"); o FCP do diferencial passa a FCPCMP; a descrição do CFOP vem da tabela do CONFAZ (`motor/cfop.py` e `motor/dados/cfop.json`). Falta o Sergio conferir a planilha do piloto gerada com essa versão.
+
 ## Como a etapa 8 ficou
 
 A skill é o plugin `configurador-tributos`, com a skill `mapeamento` e o script novo `motor/consultar.py`. O que falta para a primeira versão chegar aos analistas:
@@ -56,7 +60,7 @@ Limites do motor achados ao construir a skill. A etapa 8 não mexe nos scripts e
 | 1 | Lote com notas próprias de outra filial (outro CNPJ): o `gerar.py` sai com código 4, porque a linha REVISAR da aba NCM cai fora de `tbListaEntradaSaida`. | Resolvido em 19/12/2026: o `filtrar.py` roda antes do `extrair.py` e só deixa no lote as notas em que o CNPJ é emitente ou destinatário. Sobra o caso de nota própria sem `tpNF` 0 ou 1, que ainda cai em REVISAR. |
 | 2 | Nome de cliente com mais de 11 caracteres: o `gerar.py` sai com código 2, porque com " - Jornada Unificada" o nome da aba passa de 31 caracteres. | A skill pede um nome curto. |
 | 3 | A revisão de uma planilha gerada pelo motor marca `LINHA_SEM_ITEM` nas linhas de NFC-e, porque o `conferir.py` deixa a NFC-e de fora. | O `revisao.md` lista a NFC-e entre o que não foi conferido, mas a linha de NFC-e aparece também como ajuste a verificar. |
-| 4 | O TSV do `mapa.py` grava valores copiados do XML (descrição, CST, CSOSN, cClassTrib, cEnq, cBenef, CFOP) sem proteção contra fórmula: um valor que comece com `=`, `+`, `-` ou `@` vira fórmula quando o TSV é colado ou aberto no Excel. Um XML de fornecedor preparado poderia usar isso. Achado pela revisão automática de segurança em 19/12/2026. Correção sugerida: prefixar com `'` a célula que comece com esses caracteres e validar os campos de código por padrão, trocando o que não casar por VALIDAR. | Nada. O analista não deve abrir o TSV do mapa no Excel com lote de terceiros sem antes olhar as células. |
+| 4 | O TSV do `mapa.py` grava valores copiados do XML (descrição, CST, CSOSN, cClassTrib, cEnq, cBenef, CFOP) sem proteção contra fórmula: um valor que comece com `=`, `+`, `-` ou `@` vira fórmula quando o TSV é colado ou aberto no Excel. Um XML de fornecedor preparado poderia usar isso. Achado pela revisão automática de segurança em 19/12/2026. Correção sugerida: prefixar com `'` a célula que comece com esses caracteres e validar os campos de código por padrão, trocando o que não casar por VALIDAR. | Resolvido em parte em 21/12/2026: a célula que começa com esses caracteres ganha o apóstrofo (número com sinal e o traço sozinho ficam como estão). A validação dos campos de código por padrão não foi feita. |
 
 ## Notas citadas e ainda não escritas
 

@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-18
+revisao: 2026-12-21
 fontes: []
 tags: [indice, metodo]
 ---
@@ -24,11 +24,12 @@ Como a equipe lê documentos fiscais, separa cenários e propõe valores para o 
 | 4 | [[estados-da-evidencia]] | Observado, sugerido, pendente do Fiscal e a marca VALIDAR. |
 | 5 | [[criterios-de-cenario]] | Quando abrir uma linha nova. |
 | 6 | [[mapa-tributario-por-cenario]] | O mapa de 28 colunas e de onde vem cada coluna. |
-| 7 | [[reconstrucao-de-aliquotas-por-ncm]] | Conferência da aba Regras por NCM. |
-| 8 | [[triagem-da-jornada]] | Conferência da Jornada Unificada, por tributo. |
-| 9 | [[memoria-de-calculo]] | Base com e sem IPI e conferência do imposto. |
-| 10 | [[retrospectiva-temporal]] | Quanto o histórico antecipa o período seguinte. |
-| 11 | [[validacao-independente]] | Como validar fora do lote que orientou o método. |
+| 7 | [[levantamento-de-regras-por-ncm]] | Como a aba Regras por NCM é levantada: tributos, colunas, linhas e marcas VALIDAR. |
+| 8 | [[reconstrucao-de-aliquotas-por-ncm]] | Conferência da aba Regras por NCM. |
+| 9 | [[triagem-da-jornada]] | Conferência da Jornada Unificada, por tributo. |
+| 10 | [[memoria-de-calculo]] | Base com e sem IPI e conferência do imposto. |
+| 11 | [[retrospectiva-temporal]] | Quanto o histórico antecipa o período seguinte. |
+| 12 | [[validacao-independente]] | Como validar fora do lote que orientou o método. |
 
 ## Do método ao motor
 
@@ -39,6 +40,7 @@ Como a equipe lê documentos fiscais, separa cenários e propõe valores para o 
 | [[reconstrucao-de-aliquotas-por-ncm]], [[triagem-da-jornada]], [[memoria-de-calculo]] | `motor/conferir.py` | `conferencia/*` |
 | [[retrospectiva-temporal]] | `motor/retrospectiva.py` | `retrospectiva.json` |
 | [[criterios-de-cenario]], [[mapa-tributario-por-cenario]] | `motor/mapa.py` | `mapa/*` |
+| [[levantamento-de-regras-por-ncm]] | `motor/gerar.py` | `geracao/*` (aba Regras por NCM da planilha) |
 
 ## Fontes
 

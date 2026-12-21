@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-19
+revisao: 2026-12-21
 fontes: []
 tags: [projeto, memoria]
 ---
@@ -53,6 +53,7 @@ O que depende de uma pessoa: aprovar decisão, passar nota a `revisado`, e qualq
 - [[2026-12-17-motor-em-python-com-biblioteca-padrao]]
 - [[2026-12-17-arquitetura-da-ferramenta]]
 - [[2026-12-19-skill-como-plugin-do-claude-code]]
+- [[2026-12-21-regra-de-levantamento-por-ncm]]
 
 ## Fontes
 

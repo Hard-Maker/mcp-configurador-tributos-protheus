@@ -12,7 +12,7 @@ Troque `python3` pelo comando descoberto (`python.md`). O arquivo sai do script,
 
 ## O que o arquivo traz
 
-- **Escopo:** cliente, CNPJ, UF e código da filial, período, XMLs, itens, DIFAL e FECPIC, linhas por aba.
+- **Escopo:** cliente, CNPJ, UF e código da filial, período, XMLs, itens, DIFAL e FCPCMP, linhas por aba.
 - **Como ler:** os estados O, S e P, e o aviso de que a planilha `.xlsx` e o `pendencias.tsv` são os arquivos oficiais.
 - **Resumo:** uma tabela com cada assunto, o tipo no `pendencias.tsv` e a quantidade; e quais tipos não apareceram no lote.
 - **Uma seção por assunto:** a pergunta em linguagem do Fiscal, o que a resposta muda na planilha, a quantidade, uma tabela por tributo e coluna com os CFOPs (Jornada Unificada) ou as NCMs (Regras por NCM) das linhas, até 20 por célula, e com exemplos (documento e item, produto, NCM) e, quando cada caso tem a sua pergunta (operação, NCM, UF, produtos), a lista das perguntas do motor, até 20 por tipo.

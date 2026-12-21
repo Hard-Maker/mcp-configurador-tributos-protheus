@@ -445,6 +445,20 @@ def ler_vinculos(pasta_execucao):
     return {registro["ref"]: registro["linhas"] for registro in ler_jsonl(caminho)}
 
 
+def celula_tsv(valor):
+    """Texto de uma célula do TSV: sem tabulação nem quebra de linha, e sem virar fórmula no Excel.
+
+    O mapa copia textos do XML (natureza da operação, códigos). Um texto que comece com =, +, - ou @ seria lido
+    como fórmula ao colar ou abrir o TSV: ele ganha um apóstrofo na frente. Número com sinal e o traço sozinho
+    ficam como estão.
+    """
+    texto = str(valor).replace("\t", " ").replace("\r", " ").replace("\n", " ")
+    inicio = texto.lstrip()                      # o Excel ignora o espaço antes do sinal
+    if inicio[:1] in ("=", "+", "-", "@") and inicio != "-" and comum.dec(inicio) is None:
+        return "'" + inicio
+    return texto
+
+
 def executar(pasta_execucao, uf="percurso", tributos_principais=("ICMS", "IPI", "PIS", "COF", "CBSFED", "IBSEST")):
     destino = os.path.join(pasta_execucao, "mapa")
     itens = list(comum.ler_itens(pasta_execucao))
@@ -468,7 +482,7 @@ def executar(pasta_execucao, uf="percurso", tributos_principais=("ICMS", "IPI", 
         with open(os.path.join(destino, nome), "w", encoding="utf-8", newline="\n") as arq:
             arq.write("\t".join(COLUNAS) + "\n")
             for cenario in grupo:
-                arq.write("\t".join(str(v).replace("\t", " ").replace("\n", " ") for v in linha_do_mapa(cenario)) + "\n")
+                arq.write("\t".join(celula_tsv(v) for v in linha_do_mapa(cenario)) + "\n")
 
     documentos = collections.defaultdict(set)
     for item in itens:

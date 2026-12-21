@@ -4,7 +4,7 @@ tipo: metodo
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-17
+revisao: 2026-12-21
 fontes:
   - "Método da equipe — levantamento do piloto de ICMS (dezembro de 2026)"
   - "Implementação: motor/conferir.py"
@@ -14,6 +14,8 @@ tags: [metodo, icms, ncm, aliquota]
 # Reconstrução das alíquotas por NCM
 
 ## Resumo
+
+Esta nota trata da conferência de uma aba pronta, só para o ICMS. Como a aba é levantada, com todos os tributos, está em [[levantamento-de-regras-por-ncm]].
 
 A conferência confronta as alíquotas de ICMS observadas nos XMLs com a aba Regras por NCM da planilha. Para cada linha da aba, responde: há item que a sustenta? Para cada combinação observada, responde: ela está na aba? Chave com mais de uma alíquota vira pendência, não média.
 

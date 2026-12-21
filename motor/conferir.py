@@ -53,6 +53,8 @@ MAX_EXEMPLOS = 3
 #   presenca   o item só tem o tributo quando traz uma destas tags
 #   universo   "todos" = todo item de emissão própria entra na conta dos itens sem linha
 # A leitura de CBSREG, IBSERG e IBSMRG pelo grupo gTribRegular é inferência a confirmar.
+# Os três FCP são tributos distintos no cadastro (IDs 000040, 000041 e 000042): FECPIC é o FCP do ICMS próprio
+# (pFCP), FCPST o da substituição (pFCPST) e FCPCMP o do diferencial de alíquotas (pFCPUFDest).
 _IBSCBS = {"grupo": "IBSCBS", "cst": ("CST",), "classtrib": "cClassTrib"}
 _REGULAR = {"grupo": "IBSCBS", "cst": ("gTribRegular.CSTReg",), "classtrib": "gTribRegular.cClassTribReg"}
 TRIBUTOS = {
@@ -71,8 +73,10 @@ TRIBUTOS = {
     "IBSMRG": dict(_REGULAR, aliquota="gTribRegular.pAliqEfetRegIBSMun"),
     "II": {"grupo": "II", "cst": None, "aliquota": None, "presenca": ("vII",)},
     "DIFAL": {"grupo": "ICMSUFDest", "cst": None, "aliquota": "pICMSUFDest", "presenca": ("vICMSUFDest",)},
-    "FECPIC": {"grupo": "ICMSUFDest", "cst": None, "aliquota": "pFCPUFDest",
+    "FCPCMP": {"grupo": "ICMSUFDest", "cst": None, "aliquota": "pFCPUFDest",
                "presenca": ("vFCPUFDest", "pFCPUFDest")},
+    "FECPIC": {"grupo": "ICMS", "cst": None, "aliquota": "pFCP", "presenca": ("vFCP", "pFCP")},
+    "FCPST": {"grupo": "ICMS", "cst": None, "aliquota": "pFCPST", "presenca": ("vFCPST", "pFCPST")},
 }
 
 SEM_LEITURA = "Tributo sem leitura no XML do lote"

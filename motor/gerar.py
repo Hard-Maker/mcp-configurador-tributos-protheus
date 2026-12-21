@@ -52,7 +52,7 @@ except ModuleNotFoundError as _erro:
         raise
     xlsx = None
 
-VERSAO = "gerar/1"
+VERSAO = "gerar/2"
 MODELO_PADRAO = os.path.join(RAIZ, "docs", "(Cliente) - Mapeamento Configurador de Tributos.xlsx")
 PASTA_DOCS = os.path.join(RAIZ, "docs")
 AUTOR = "motor/gerar.py"
@@ -62,17 +62,24 @@ OK, USO, MODELO_ALTERADO, VERIFICACAO, ASSINATURA = 0, 2, 3, 4, 5
 PROPRIOS = ("PROPRIA_SAIDA", "NFCE_SAIDA", "PROPRIA_ENTRADA")
 DE_TERCEIROS = ("TERCEIROS", "NFCE_TERCEIROS")
 ORDEM_TRIBUTOS = ("ICMS", "ICMS SIMP.NAC", "ICMSST", "IPI", "PIS", "COF", "CBSFED", "IBSEST", "IBSMUN",
-                  "CBSREG", "IBSERG", "IBSMRG", "II", "DIFAL", "FECPIC")
-SO_COM_DIFAL = ("DIFAL", "FECPIC")
-TRIBUTOS_NCM = (("ICMS", "ICMS", "pICMS"), ("IPI", "IPI", "pIPI"), ("ICMSST", "ICMS", "pICMSST"),
-                ("DIFAL", "ICMSUFDest", "pICMSUFDest"), ("FECPIC", "ICMSUFDest", "pFCPUFDest"))
-ORDEM_TRIBUTOS_NCM = ("ICMS", "ICMSST", "IPI", "DIFAL", "FECPIC")
+                  "CBSREG", "IBSERG", "IBSMRG", "II", "DIFAL", "FCPCMP")
+SO_COM_DIFAL = ("DIFAL", "FCPCMP")
+# Tributos da aba Regras por NCM, na ordem da aba: (código de tbListaTributo, grupo do XML, tag da alíquota).
+# FECPIC é o FCP do ICMS próprio, FCPST o FCP da substituição e FCPCMP o FCP do diferencial (UF de destino).
+# O II não traz alíquota no XML: a linha existe quando há vII positivo.
+TRIBUTOS_NCM = (("ICMS", "ICMS", "pICMS"), ("ICMSST", "ICMS", "pICMSST"), ("FECPIC", "ICMS", "pFCP"),
+                ("FCPST", "ICMS", "pFCPST"), ("IPI", "IPI", "pIPI"), ("II", "II", None),
+                ("DIFAL", "ICMSUFDest", "pICMSUFDest"), ("FCPCMP", "ICMSUFDest", "pFCPUFDest"))
+ORDEM_TRIBUTOS_NCM = tuple(t for t, _, _ in TRIBUTOS_NCM)
 GRUPOS_IBSCBS = {"CBSFED": "gCBS", "IBSEST": "gIBSUF", "IBSMUN": "gIBSMun"}
 REGULARES = ("CBSREG", "IBSERG", "IBSMRG")
-ALIQUOTA_POR_NCM = ("ICMS", "ICMSST", "IPI", "DIFAL", "FECPIC")
+ALIQUOTA_POR_NCM = ("ICMS", "ICMSST", "IPI", "DIFAL", "FCPCMP")
 SENTIDO = {"ENTRADA": "ENTRADA", "SAIDA": "SAÍDA"}
 
 STATUS_PADRAO = "Aguardando Validação Fiscal"
+STATUS_NCM = "Regra Criada, Pendente Validação"          # status inicial das linhas da aba Regras por NCM
+VALIDAR_NCM = "VALIDAR REGRA POR NCM E CONDIÇÕES DA OPERAÇÃO."
+VALIDAR_CONFLITO = "VALIDAR: MESMO CENÁRIO COM ALÍQUOTA, MVA OU PAUTA DIFERENTE."
 STATUS_PROIBIDO = "Regra Aprovada Fiscalmente"
 LIMITE_AU = 32000           # em unidades UTF-16, como o Excel conta
 LIMITE_CELULA = 32767       # limite de caracteres de uma célula no Excel
@@ -106,6 +113,9 @@ GLOBAIS_JORNADA = ["C", "M"] + [planilha.numero_para_coluna(n) for n in range(15
 GLOBAIS_NCM = ["H", "I"]
 PRIMEIRA = {"jornada": 6, "regras_ncm": 5}
 NAO_NUMERO = ("B", "C", "AK", "AL", "AM", "AT")
+# Colunas de descrição: o texto vem de fora (tabela do CFOP, xProd) e a DESCRIÇÃO da aba NCM leva a marca
+# VALIDAR do método. As proibições de "VALIDAR" e "EXCETO" não valem para elas.
+TEXTO_LIVRE = (("jornada", "G"), ("regras_ncm", "D"))
 
 PERGUNTA = {
     "G2": "Tag de alíquota ausente no XML: ausência não é zero (G2). Confirmar se a regra é de alíquota zero.",
@@ -337,11 +347,14 @@ def ler_parametros(caminho=None):
 
 
 def _ler_dados(nome):
+    """Tabela de motor/dados (código -> descrição). Chave que começa com "_" é nota do arquivo, como a fonte."""
     caminho = os.path.join(MOTOR, "dados", nome)
     if not os.path.exists(caminho):
         return {}
     dados = comum.ler_json(caminho)
-    return {str(k): v for k, v in dados.items() if isinstance(v, str)} if isinstance(dados, dict) else {}
+    if not isinstance(dados, dict):
+        return {}
+    return {str(k): v for k, v in dados.items() if isinstance(v, str) and not str(k).startswith("_")}
 
 
 class Contexto:
@@ -355,6 +368,9 @@ class Contexto:
         self.status = status or STATUS_PADRAO
         if self.status not in modelo.listas["tbListaStatus"] or self.status == STATUS_PROIBIDO:
             raise ErroGerador(USO, "status_inicial fora da lista ou aprovado: %r" % self.status)
+        self.status_ncm = status or STATUS_NCM
+        if self.status_ncm not in modelo.listas["tbListaStatus"]:
+            raise ErroGerador(USO, "o modelo não tem o status %r em tbListaStatus" % self.status_ncm)
         self.filiais = params.get("filiais") or {}
         self.cfop = dict(_ler_dados("cfop.json"), **(params.get("descricoes_cfop") or {}))
         self.ncm = dict(_ler_dados("ncm.json"), **(params.get("descricoes_ncm") or {}))
@@ -550,7 +566,8 @@ class GrupoNcm:
     def __init__(self):
         self.ev = conferir.Evidencia()
         self.terceiros = 0
-        self.mva = collections.Counter()
+        self.descricoes = collections.Counter()     # xProd dos itens da linha
+        self.observados = collections.Counter()     # modBCST (ST sem MVA), vII/vBC (II) ou uTrib (pauta)
 
 
 class Acumulado:
@@ -558,7 +575,7 @@ class Acumulado:
         self.ativos, self.ncm_ativos = ativos, ncm_ativos
         self.jornada = {}              # (tributo, sentido, CFOP) -> cProd -> T -> Grupo
         self.ausentes = {}             # (sentido, CFOP) -> cProd -> tributos que o item não traz -> Grupo
-        self.ncm = {}                  # (chave_ncm, tributo, alíquota) -> GrupoNcm
+        self.ncm = {}                  # (chave_ncm, tributo, alíquota, MVA, pauta) -> GrupoNcm
         self.terceiros = {}            # (tributo, CFOP, CST) -> [Evidencia, NCMs]
         self.itens = 0
         self.por_grupo = collections.Counter()
@@ -614,25 +631,57 @@ def acumular(itens, cnpj_filial=None, sem_difal=False):
     return acc
 
 
+def _taxa_ii(trib):
+    """vII ÷ vBC em pontos percentuais, com duas casas: o XML não traz a alíquota do II."""
+    base, valor = comum.dec(trib.get("vBC")), comum.dec(trib.get("vII"))
+    if base is None or valor is None or base <= 0:
+        return "vBC ausente ou zero"
+    return comum.num(comum.arredondar(valor / base * 100))
+
+
+def regras_ncm_do_item(item, ativos):
+    """(tributo, alíquota, MVA, pauta, observado) de cada regra por NCM que o item sustenta.
+
+    Alíquota, MVA e pauta são textos canônicos ou None (o XML não informa, ou não se aplica). 'observado' é
+    o que o item mostra sobre o campo que ficou sem valor: a modalidade da base do ST sem pMVAST, a conta
+    vII ÷ vBC do II e a unidade tributável da pauta.
+    """
+    for tributo, grupo, tag in ativos:
+        trib = comum.tributo(item, grupo)
+        if tributo == "II":
+            if _positivo(trib.get("vII")):
+                yield tributo, None, None, None, _taxa_ii(trib)
+        elif comum.situacao_aliquota(item, grupo, tag) == "positivo":
+            aliquota = comum.num(trib.get(tag))
+            if tributo != "ICMSST":
+                yield tributo, aliquota, None, None, None
+            else:
+                mva = comum.num(trib.get("pMVAST"))
+                yield tributo, aliquota, mva, None, (
+                    None if mva is not None else "modBCST=%s" % (trib.get("modBCST") or "ausente"))
+        elif tributo == "IPI" and _positivo(trib.get("vUnid")):
+            yield tributo, None, None, comum.num(trib.get("vUnid")), "uTrib=%s" % (item.get("uTrib") or "ausente")
+
+
 def _acumular_ncm(acc, item):
     if conferir.contexto_do_item(item) != "NO_RECORTE":
         return
     chave = conferir.chave_ncm(item)
     if any(parte is None for parte in chave):
         return
-    for tributo, grupo, tag in acc.ncm_ativos:
-        if comum.situacao_aliquota(item, grupo, tag) != "positivo":
-            continue
-        trib = comum.tributo(item, grupo)
-        k = (chave, tributo, comum.num(trib.get(tag)))
+    descricao = " ".join(str(item.get("xProd") or "").split())
+    for tributo, aliquota, mva, pauta, observado_ in regras_ncm_do_item(item, acc.ncm_ativos):
+        k = (chave, tributo, aliquota, mva, pauta)
         g = acc.ncm.get(k)
         if g is None:
             g = acc.ncm[k] = GrupoNcm()
         g.ev.somar(item)
         if item.get("grupo") in DE_TERCEIROS:
             g.terceiros += 1
-        if tributo == "ICMSST":
-            g.mva[comum.num(trib.get("pMVAST")) or "ausente"] += 1
+        if descricao:
+            g.descricoes[descricao] += 1
+        if observado_ is not None:
+            g.observados[observado_] += 1
 
 
 def ler_itens(pasta):
@@ -919,7 +968,8 @@ def _propor_jornada(linha, ctx):
         pendente("F.cfop.v1", "CFOP não numérico no XML.")
     descricao = (ctx.cfop.get(cfop) or "").strip()
     c["G"] = sugerido(descricao, "G.descricao_cfop.v1", origem=ctx.origem_cfop.get(cfop, "método"),
-                      justificativa="descrição oficial do CFOP; natOp não é usada") if descricao else \
+                      justificativa="descrição oficial do CFOP (Anexo II do Convênio s/nº de 1970, CONFAZ); "
+                                    "natOp não é usada") if descricao else \
         pendente("G.descricao_cfop.v1", "Descrição oficial do CFOP %s (natOp não serve)." % cfop)
     c["H"] = observado(t, "H.tributo.v1")
     c["I"] = _memoria(linha, ctx)
@@ -951,7 +1001,7 @@ def _propor_jornada(linha, ctx):
     if t in GRUPOS_IBSCBS or t in REGULARES:
         if T[1] is not None:
             c["AK"] = observado(str(T[1]), "AK.classtrib.v1")
-    if t not in ("II", "DIFAL", "FECPIC") and T and T[0] is not None:
+    if t not in ("II", "DIFAL", "FCPCMP") and T and T[0] is not None:
         c["AL"] = observado(str(T[0]), "AL.cst.v1")
     al = c.get("AL")
     c["AM"] = pendente("AM.cst_devolucao.v1", PERGUNTA["R20"], pendencia="CST_DEVOLUCAO",
@@ -1102,7 +1152,7 @@ def _total_nota(linha, modelo):
             return pendente(regra, "Documentos com e sem duplicata na mesma linha. Informar o reflexo no total.",
                             observados={"duplicata": duplicata})
         return pendente(regra, "Reflexo do tributo no total da nota e na duplicata. Informar.")
-    if t in ("ICMS", "ICMS SIMP.NAC", "PIS", "COF", "DIFAL", "FECPIC") or t in GRUPOS_IBSCBS:
+    if t in ("ICMS", "ICMS SIMP.NAC", "PIS", "COF", "DIFAL", "FCPCMP") or t in GRUPOS_IBSCBS:
         return sugerido(modelo.item("tbListaTotalNota", "1-"), regra, origem="lista",
                         justificativa="tributo que não soma no total da nota")
     return pendente(regra, "Reflexo do tributo no total da nota e na duplicata. Informar.")
@@ -1201,21 +1251,40 @@ def _formulas(linha, ctx):
 
 # -------------------------------------------------------------- aba NCM
 
+def _variacao(linha):
+    """O que distingue duas linhas da mesma chave: (alíquota, MVA, pauta)."""
+    return (linha["aliquota"], linha["mva"], linha["pauta"])
+
+
+def _ordem_variacao(variacao):
+    return tuple(Decimal(-1) if parte is None else Decimal(parte) for parte in variacao)
+
+
+def _texto_variacao(variacao):
+    nomes = ("alíquota", "MVA", "pauta")
+    return " ".join("%s %s" % (nome, parte) for nome, parte in zip(nomes, variacao) if parte is not None) \
+        or "sem alíquota no XML"
+
+
 def montar_ncm(acc, ctx):
-    """Linhas da aba Regras por NCM, pendências de conflito e avisos de CIU."""
+    """Linhas da aba Regras por NCM, pendências de conflito e avisos de CIU.
+
+    Uma linha por (movimento, NCM, tributo, UF de origem, UF de destino, origem) e por variação de alíquota,
+    MVA e pauta. Mesma chave com mais de uma variação: todas as linhas ficam, marcadas com VALIDAR na
+    descrição, e sai uma pendência.
+    """
     linhas = []
-    for (chave, tributo, aliquota), g in acc.ncm.items():
+    for (chave, tributo, aliquota, mva, pauta), g in acc.ncm.items():
         sentido, ncm, uf_o, uf_d, orig = chave
+        extra = [par for par in (("mva", mva), ("pauta", pauta)) if par[1] is not None]
         linhas.append({
-            "id": "N" + _sha1(["regras_ncm", tributo, sentido, ncm, uf_o, uf_d, orig, aliquota]),
+            "id": "N" + _sha1(["regras_ncm", tributo, sentido, ncm, uf_o, uf_d, orig, aliquota] + extra),
             "aba": "regras_ncm", "tributo": tributo, "sentido": sentido, "ncm": ncm, "uf_origem": uf_o,
-            "uf_destino": uf_d, "orig": orig, "aliquota": aliquota, "grupo": g, "celulas": {},
+            "uf_destino": uf_d, "orig": orig, "aliquota": aliquota, "mva": mva, "pauta": pauta,
+            "conflito": False, "grupo": g, "celulas": {},
         })
     linhas.sort(key=lambda l: (0 if l["sentido"] == "ENTRADA" else 1, l["ncm"], ORDEM_TRIBUTOS_NCM.index(l["tributo"]),
-                               l["uf_origem"], l["uf_destino"], l["orig"], Decimal(l["aliquota"])))
-    for numero, linha in enumerate(linhas, PRIMEIRA["regras_ncm"]):
-        linha["linha_planilha"] = numero
-        linha["celulas"] = propor_celulas(linha, ctx)
+                               l["uf_origem"], l["uf_destino"], l["orig"], _ordem_variacao(_variacao(l))))
 
     pendencias, avisos = [], []
     por_chave = collections.defaultdict(list)
@@ -1228,6 +1297,8 @@ def montar_ncm(acc, ctx):
     for chave, grupo in sorted(por_chave.items()):
         if len(grupo) < 2:
             continue
+        for linha in grupo:
+            linha["conflito"] = True
         ids = [l["id"] for l in grupo]
         exemplos = [r for l in grupo for r in l["grupo"].ev.exemplos][:MAX_EXEMPLOS]
         pendencias.append({
@@ -1236,22 +1307,26 @@ def montar_ncm(acc, ctx):
             "itens": sum(l["grupo"].ev.itens for l in grupo),
             "documentos": len(set().union(*(l["grupo"].ev.documentos for l in grupo))),
             "exemplos": exemplos,
-            "aliquotas": {l["aliquota"]: l["grupo"].ev.itens for l in grupo},
-            "pergunta": "%s com alíquotas %s para a mesma chave (NCM %s, %s>%s, origem %s, %s): nenhum campo do XML "
-                        "separa. Qual vale?" % (chave[5], ", ".join(l["aliquota"] for l in grupo), chave[1], chave[2],
-                                                chave[3], chave[4], SENTIDO.get(chave[0], chave[0])),
+            "variacoes": [{"aliquota": l["aliquota"], "mva": l["mva"], "pauta": l["pauta"],
+                           "itens": l["grupo"].ev.itens} for l in grupo],
+            "pergunta": "%s com %s para a mesma chave (NCM %s, %s>%s, origem %s, %s): nenhum campo do XML "
+                        "separa. Qual vale?" % (chave[5], "; ".join(_texto_variacao(_variacao(l)) for l in grupo),
+                                                chave[1], chave[2], chave[3], chave[4],
+                                                SENTIDO.get(chave[0], chave[0])),
             "sugestao": "",
         })
     for chave, sentidos in sorted(por_ciu.items()):
         if len(sentidos) < 2:
             continue
-        entrada = {l["aliquota"] for l in sentidos.get("ENTRADA", [])}
-        saida = {l["aliquota"] for l in sentidos.get("SAIDA", [])}
+        entrada = {_variacao(l) for l in sentidos.get("ENTRADA", [])}
+        saida = {_variacao(l) for l in sentidos.get("SAIDA", [])}
         ids = [l["id"] for s in sorted(sentidos) for l in sentidos[s]]
-        for aliquota in sorted(entrada & saida, key=Decimal):
+        for variacao in sorted(entrada & saida, key=_ordem_variacao):
             avisos.append({"tipo": "DUPLICIDADE_CIU", "ncm": chave[0], "tributo": chave[1], "uf_origem": chave[2],
-                           "uf_destino": chave[3], "orig": chave[4], "aliquota": aliquota,
-                           "linhas": [l["id"] for s in sorted(sentidos) for l in sentidos[s] if l["aliquota"] == aliquota],
+                           "uf_destino": chave[3], "orig": chave[4], "aliquota": variacao[0], "mva": variacao[1],
+                           "pauta": variacao[2],
+                           "linhas": [l["id"] for s in sorted(sentidos) for l in sentidos[s]
+                                      if _variacao(l) == variacao],
                            "mensagem": "mesma chave da CIU nos dois sentidos: cadastrar uma vez"})
         if any(a != b for a in entrada for b in saida):
             exemplos = [r for l in (sentidos.get("ENTRADA", []) + sentidos.get("SAIDA", [])) for r in l["grupo"].ev.exemplos]
@@ -1261,39 +1336,86 @@ def montar_ncm(acc, ctx):
                 "itens": sum(l["grupo"].ev.itens for s in sentidos.values() for l in s),
                 "documentos": len(set().union(*(l["grupo"].ev.documentos for s in sentidos.values() for l in s))),
                 "exemplos": exemplos[:MAX_EXEMPLOS],
-                "pergunta": "%s NCM %s %s>%s origem %s: entrada %s e saída %s. A CIU não tem sentido: as linhas "
-                            "conflitam no cadastro." % (chave[1], chave[0], chave[2], chave[3], chave[4],
-                                                       "/".join(sorted(entrada, key=Decimal)),
-                                                       "/".join(sorted(saida, key=Decimal))),
+                "pergunta": "%s NCM %s %s>%s origem %s: entrada com %s e saída com %s. A CIU não tem sentido: as "
+                            "linhas conflitam no cadastro." % (
+                                chave[1], chave[0], chave[2], chave[3], chave[4],
+                                " / ".join(_texto_variacao(v) for v in sorted(entrada, key=_ordem_variacao)),
+                                " / ".join(_texto_variacao(v) for v in sorted(saida, key=_ordem_variacao))),
                 "sugestao": "",
             })
+    for numero, linha in enumerate(linhas, PRIMEIRA["regras_ncm"]):
+        linha["linha_planilha"] = numero
+        linha["celulas"] = propor_celulas(linha, ctx)
     return linhas, pendencias, avisos
+
+
+def _contagem(contador):
+    """'18 (3 itens); 20 (1 item)', do mais frequente para o menos."""
+    return "; ".join("%s (%d %s)" % (valor, n, "item" if n == 1 else "itens")
+                     for valor, n in sorted(contador.items(), key=lambda x: (-x[1], x[0])))
+
+
+def _descricao_ncm(linha, ctx, marcas):
+    """Coluna D: a descrição informada nos parâmetros ou, sem ela, o xProd mais frequente da linha.
+
+    As marcas VALIDAR vão no fim do texto. Sem descrição nenhuma, a célula leva só a marca.
+    """
+    g = linha["grupo"]
+    regra = "D.descricao_ncm.v2"
+    informada = (ctx.ncm.get(linha["ncm"]) or "").strip()
+    if informada:
+        texto, estado, origem = informada, "S", ctx.origem_ncm.get(linha["ncm"], "método")
+        justificativa = "descrição informada para a NCM"
+    elif g.descricoes:
+        ordenadas = sorted(g.descricoes.items(), key=lambda x: (-x[1], x[0]))
+        texto, outras = ordenadas[0][0], len(ordenadas) - 1
+        if outras:
+            texto += " (e mais %d %s)" % (outras, "descrição" if outras == 1 else "descrições")
+        estado, origem = "O", "xml"
+        justificativa = "xProd mais frequente entre os itens da linha (%d de %d)" % (ordenadas[0][1], g.ev.itens)
+    else:
+        texto, estado, origem, justificativa = "", "S", "método", "nenhum item da linha traz xProd"
+        if VALIDAR_NCM not in marcas:
+            marcas = [VALIDAR_NCM] + marcas
+    if not marcas:
+        return Proposta(texto, estado, origem=origem, regra=regra, justificativa=justificativa)
+    return sugerido(" | ".join(filter(None, [texto] + marcas)), regra, origem="método" if estado == "S" else "xml",
+                    justificativa=justificativa + "; marca de validação acrescentada pelo método",
+                    alerta=" ".join(marcas))
 
 
 def _propor_ncm(linha, ctx):
     g, t = linha["grupo"], linha["tributo"]
+    observados = dict(sorted(g.observados.items())) or None
     c = {}
     c["A"] = observado(SENTIDO.get(linha["sentido"], linha["sentido"]), "A.tipo_mov.v1")
-    c["B"] = sugerido(ctx.status, "B.situacao.v1", origem="parâmetro" if ctx.status_do_parametro else "método",
+    c["B"] = sugerido(ctx.status_ncm, "B.situacao.v2", origem="parâmetro" if ctx.status_do_parametro else "método",
                       justificativa="status inicial de linha gerada; nunca aprovada")
     c["C"] = observado(linha["ncm"], "C.ncm.v1")
-    descricao = (ctx.ncm.get(linha["ncm"]) or "").strip()
-    c["D"] = sugerido(descricao, "D.descricao_ncm.v1", origem=ctx.origem_ncm.get(linha["ncm"], "método"),
-                      justificativa="descrição oficial da NCM") if descricao else \
-        pendente("D.descricao_ncm.v1", "Descrição oficial da NCM %s (não usar xProd)." % linha["ncm"])
     c["E"] = observado(t, "E.tributo.v1")
-    c["F"] = observado(Decimal(linha["aliquota"]), "F.aliquota.v1", justificativa="em pontos percentuais")
+    faltas = []
+    if linha["aliquota"] is not None:
+        c["F"] = observado(Decimal(linha["aliquota"]), "F.aliquota.v1", justificativa="em pontos percentuais")
+    elif t == "II":
+        faltas.append("alíquota do II")
+        c["F"] = pendente("F.aliquota.v1", "O XML não traz a alíquota do Imposto de Importação (só vBC e vII). "
+                                          "Informar a alíquota da NCM %s." % linha["ncm"],
+                          sugestao="vII ÷ vBC no lote: %s" % _contagem(g.observados), observados=observados)
     if t == "ICMSST":
-        valores = sorted(g.mva)
-        observados = dict(sorted(g.mva.items()))
-        if len(valores) == 1 and valores[0] != "ausente":
-            c["G"] = observado(Decimal(valores[0]), "G.mva.v1", observados=observados)
+        if linha["mva"] is not None:
+            c["G"] = observado(Decimal(linha["mva"]), "G.mva.v2", justificativa="pMVAST do XML")
         else:
-            c["G"] = pendente("G.mva.v1", "pMVAST com valores %s na mesma chave. Informar a MVA." % ", ".join(valores),
-                              observados=observados)
+            faltas.append("MVA do ICMS-ST")
+            c["G"] = pendente("G.mva.v2", "ICMS-ST sem pMVAST no XML (%s). Informar a MVA, ou a pauta, se a base do "
+                                          "ST não usar margem." % _contagem(g.observados), observados=observados)
+    if linha["pauta"] is not None:
+        c["H"] = observado(Decimal(linha["pauta"]), "H.pauta.v1", observados=observados,
+                           justificativa="valor por unidade tributável do XML (vUnid do IPI)")
     c["J"] = observado(linha["uf_origem"], "J.uf_origem.v1")
     c["K"] = observado(linha["uf_destino"], "K.uf_destino.v1")
     c["L"] = observado(linha["orig"], "L.orig.v1")
+    marcas = ([VALIDAR_NCM] if faltas else []) + ([VALIDAR_CONFLITO] if linha.get("conflito") else [])
+    c["D"] = _descricao_ncm(linha, ctx, marcas)
     return c
 
 
@@ -1355,7 +1477,7 @@ def autoconferir(pasta, linhas, pendencias, ctx=None, itens=None, linhas_ncm=Non
         ciu = collections.defaultdict(set)
         for l in linhas_ncm:
             ciu[(l["ncm"], l["tributo"], l["uf_origem"], l["uf_destino"], l["orig"])].add(l["aliquota"])
-    tags_ncm = {t: (grupo, tag) for t, grupo, tag in TRIBUTOS_NCM}
+    tags_ncm = {t: (grupo, tag) for t, grupo, tag in TRIBUTOS_NCM if tag}
     faltas_ncm = {}
     mais_de_uma, divergentes, sem_linha = (collections.Counter() for _ in range(3))
     sem_linha_fora, com_linha_pendente, sem_tributo = (collections.Counter() for _ in range(3))
@@ -1442,7 +1564,8 @@ def _conferir_ciu(item, tributo, grupo_tag, par, linha, ciu, faltas):
     if falta is None:
         falta = faltas[(chave, aliquota)] = {
             "tributo": tributo, "ncm": chave[0], "uf_origem": chave[2], "uf_destino": chave[3], "orig": chave[4],
-            "aliquota": aliquota, "aliquotas_na_aba": sorted(existentes, key=Decimal), "linhas": [],
+            "aliquota": aliquota, "aliquotas_na_aba": sorted((a for a in existentes if a is not None), key=Decimal),
+            "linhas": [],
             "modelos": {}, "_ev": conferir.Evidencia()}
     falta["_ev"].somar(item)
     if linha["id"] not in falta["linhas"]:
@@ -1513,7 +1636,7 @@ def verificar_celulas(linhas_j, linhas_n, ctx):
                 if isinstance(valor, str):
                     if unidades_utf16(valor) > LIMITE_CELULA:
                         falhas.append("%s %s: texto acima de %d caracteres" % (onde, col, LIMITE_CELULA))
-                    texto = comum.chave_texto(valor)
+                    texto = "" if (aba, col) in TEXTO_LIVRE else comum.chave_texto(valor)
                     if "VALIDAR" in texto:
                         falhas.append("%s %s: VALIDAR na célula" % (onde, col))
                     if "EXCETO" in texto and not (aba == "jornada" and col == "AR"):
@@ -1535,11 +1658,12 @@ def verificar_celulas(linhas_j, linhas_n, ctx):
 
 
 def verificar_ncm(linhas_j, linhas_n):
-    """Chave completa sem repetição (falha) e ALQ001 sem linha na aba NCM (aviso)."""
+    """Chave completa sem repetição (falha); ALQ001 sem linha na aba NCM e tributo da aba sem regra (avisos)."""
     falhas, avisos = [], []
     vistas = collections.Counter((l["sentido"], l["ncm"], l["uf_origem"], l["uf_destino"], l["orig"], l["tributo"],
-                                  l["aliquota"]) for l in linhas_n)
-    falhas.extend("chave NCM repetida: %s" % "/".join(map(str, k)) for k, n in sorted(vistas.items()) if n > 1)
+                                  l["aliquota"], l.get("mva"), l.get("pauta")) for l in linhas_n)
+    falhas.extend("chave NCM repetida: %s" % "/".join("-" if parte is None else str(parte) for parte in k)
+                  for k, n in sorted(vistas.items(), key=repr) if n > 1)
     presentes = {(l["tributo"], l["sentido"]) for l in linhas_n}
     for linha in linhas_j:
         k = linha["celulas"].get("K")
@@ -1547,6 +1671,14 @@ def verificar_ncm(linhas_j, linhas_n):
                 (linha["tributo"], linha["sentido"]) not in presentes:
             avisos.append({"tipo": "ALQ001_SEM_LINHA_NCM", "linha": linha["id"], "tributo": linha["tributo"],
                            "sentido": SENTIDO.get(linha["sentido"], linha["sentido"])})
+    na_jornada = {l["tributo"] for l in linhas_j}
+    por_tributo = collections.Counter(l["tributo"] for l in linhas_n)
+    for tributo in ORDEM_TRIBUTOS_NCM:
+        if por_tributo[tributo] and tributo not in na_jornada:
+            avisos.append({"tipo": "NCM_SEM_REGRA_NA_JORNADA", "tributo": tributo, "linhas": por_tributo[tributo],
+                           "mensagem": "a aba Regras por NCM tem linhas de tributo sem regra na Jornada Unificada: "
+                                       "o gerador não monta a regra de FCP próprio (FECPIC) nem de FCP-ST (FCPST), "
+                                       "e nota de terceiros não gera linha na Jornada"})
     return falhas, avisos
 
 
@@ -1592,8 +1724,10 @@ def registros_de_estado(linhas_j, linhas_n, modelo):
 
 def _pergunta_global(aba, col):
     if aba == "regras_ncm":
-        return "%s (pauta ou majoração) é decisão do Fiscal: o XML não informa." % (
-            "PAUTA" if col == "H" else "MAJORAÇÃO")
+        if col == "H":
+            return ("PAUTA: o gerador só preenche quando o XML traz o valor por unidade (vUnid do IPI). Nas demais "
+                    "linhas o XML não informa pauta: é decisão do Fiscal.")
+        return "MAJORAÇÃO é decisão do Fiscal: o XML não informa."
     textos = {
         "C": "Código da regra (F2B_REGRA): só código existente; o gerador não cria código.",
         "M": "Majoração: o mecanismo (F2B_TRBMAJ ou CIU_MAJORA) é decisão do Fiscal.",
@@ -1674,11 +1808,14 @@ def _linha_json(linha):
     if linha["aba"] == "regras_ncm":
         g = linha["grupo"]
         ev = g.ev.como_dict()
-        ev.update({"terceiros": g.terceiros, "mva": dict(sorted(g.mva.items()))})
+        ev.update({"terceiros": g.terceiros, "descricoes": len(g.descricoes),
+                   "observados": dict(sorted(g.observados.items()))})
+        d = linha["celulas"].get("D")
         return {"id": linha["id"], "aba": "regras_ncm", "linha_planilha": linha["linha_planilha"],
                 "tributo": linha["tributo"], "sentido": SENTIDO.get(linha["sentido"], linha["sentido"]), "cfop": None,
                 "ncm": linha["ncm"], "uf_origem": linha["uf_origem"], "uf_destino": linha["uf_destino"],
-                "orig": linha["orig"], "aliquota": linha["aliquota"], "evidencia": ev,
+                "orig": linha["orig"], "aliquota": linha["aliquota"], "mva": linha.get("mva"),
+                "pauta": linha.get("pauta"), "validar": bool(d is not None and d.alerta), "evidencia": ev,
                 "evidencia_unica": g.ev.itens == 1}
     g = linha["grupo"]
     ev = g.como_dict()
@@ -1824,6 +1961,7 @@ def _resumo(r, inventario, resumo_lote, avisos, pend_jornada):
             "ncm_por_tributo": {t: linhas_por["ncm_tributo"][t] for t in ORDEM_TRIBUTOS_NCM
                                 if linhas_por["ncm_tributo"][t]},
             "ncm_por_sentido": dict(sorted(linhas_por["ncm_sentido"].items())),
+            "ncm_com_validar": sum(1 for l in r.ncm if l["celulas"]["D"].alerta),
             "celulas": {aba: {col: dict(sorted(e.items())) for col, e in sorted(
                 cols.items(), key=lambda x: planilha.coluna_para_numero(x[0]))} for aba, cols in sorted(celulas.items())},
             "celulas_por_estado": dict(sorted(collections.Counter(reg["estado"] for reg in r.estado).items())),
@@ -1942,7 +2080,7 @@ def main(argv=None):
     parser.add_argument("--parametros", help="padrão: <pasta_execucao>/parametros.json, se existir")
     parser.add_argument("--saida", help="padrão: <pasta_execucao>/geracao")
     parser.add_argument("--substituir", action="store_true", help="substitui a pasta de saída existente")
-    parser.add_argument("--sem-difal", action="store_true", help="não gera DIFAL nem FECPIC")
+    parser.add_argument("--sem-difal", action="store_true", help="não gera DIFAL nem FCPCMP (FCP do diferencial)")
     args = parser.parse_args(argv)
     try:
         return executar(args)

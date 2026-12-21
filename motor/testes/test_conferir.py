@@ -375,6 +375,21 @@ class Mapa(unittest.TestCase):
                 cenarios = json.load(arq)
             self.assertEqual(cenarios[0]["linhas_da_jornada"], {"ICMS": {"10": 1}})
 
+    def test_celula_do_tsv_nao_vira_formula(self):
+        # texto copiado do XML que o Excel leria como fórmula ganha apóstrofo; número e traço ficam como estão
+        for valor, esperado in (("=CMD()", "'=CMD()"), ("+SOMA(A1)", "'+SOMA(A1)"), ("-2+3", "'-2+3"),
+                                ("@A1", "'@A1"), ("  =A1", "'=A1"), ("VENDA\tA\nPRAZO", "VENDA A PRAZO"),
+                                ("-", "-"), ("-5", "-5"), ("+1.50", "+1.50"), (18, "18"), ("", ""),
+                                ("VENDA = REVENDA", "VENDA = REVENDA")):
+            self.assertEqual(mapa.celula_tsv(valor), esperado, valor)
+        with tempfile.TemporaryDirectory() as pasta:
+            comum.gravar_jsonl(os.path.join(pasta, "itens.jsonl"), [item(natOp="=HYPERLINK(\"x\")")])
+            mapa.executar(pasta)
+            with open(os.path.join(pasta, "mapa", "mapa-nfe-saida.tsv"), encoding="utf-8") as arq:
+                celulas = arq.read().splitlines()[1].split("\t")
+            self.assertEqual(celulas[1], "'=HYPERLINK(\"X\")")
+            self.assertFalse([c for c in celulas if c[:1] in ("=", "+", "@")])
+
 
 class ExecucaoCompleta(unittest.TestCase):
     def test_conferencia_de_ponta_a_ponta(self):
