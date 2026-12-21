@@ -124,6 +124,8 @@ Na conversa, curto:
   - para o Fiscal: `<exec>/pendencias-para-o-fiscal.md`;
   - oficiais, ao lado da planilha: `geracao/pendencias.tsv` e `geracao/estado.jsonl`.
 
+Feche com uma pergunta, numa linha: "Quer que eu gere também a planilha de cenários de testes?". Ela organiza os testes do Configurador no ambiente do cliente: a consultoria inclui os pedidos de venda sem faturar e o cliente testa o que depende de faturamento, transmissão ou entrada. Se o analista aceitar, siga a skill `cenarios-de-teste` (`/configurador-tributos:cenarios-de-teste`) com as pastas de execução já gravadas. Ela usa as planilhas de mapeamento depois da validação do Fiscal (regras validadas em vermelho); se ainda não houver validação, diga que os cenários sairão de todas as linhas.
+
 ## Padrões provisórios (D1 a D7)
 
 O gerador segue padrões que ainda esperam decisão do Sergio (`"<plugin>/motor/ESPECIFICACAO-GERAR.md"`, §11.2). Avise só os que pesaram no lote:

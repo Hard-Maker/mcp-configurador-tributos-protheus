@@ -23,6 +23,10 @@ python3 -I motor/consultar.py estado <exec> [--saida <pasta>] (--celula <aba>!<c
 python3 -I motor/consultar.py itens <exec> [--saida <pasta>] --pendencia <id> [--json]
 python3 -I motor/consultar.py fiscal <exec> [--saida <pasta>] [--perguntas <arquivo>]
 python3 -I motor/consultar.py revisao <exec>
+python3 -I motor/cenarios.py regras <planilha-de-mapeamento.xlsx> <saida.json>
+python3 -I motor/cenarios.py referencias <exec> <saida.json> [--cfop N]
+python3 -I motor/cenarios.py gerar <cenarios.json> <saida.xlsx> [--modelo <modelo.xlsx>] [--substituir]
+python3 -I motor/cenarios.py xmls <cenarios.json> <zip-ou-pasta-de-xml> <pasta-destino>
 ```
 
 `filtrar.py` vem primeiro: separa do lote só as notas em que o CNPJ da filial é emitente ou destinatário (mais os CT-e em que a filial é parte e os eventos dessas notas) e grava `<exec>/lote-filtrado.zip`, sem alterar o lote original. Os outros scripts leem o lote filtrado; o `extrair.py` ainda aceita o lote original, mas aí as notas de outra filial entram com sentido REVISAR e o `gerar.py` para com código 4.
@@ -30,6 +34,8 @@ python3 -I motor/consultar.py revisao <exec>
 `extrair.py` e `mapa.py` bastam para gerar o mapa tributário de um lote. `extrair.py` e `gerar.py` bastam para gerar a planilha de mapeamento preenchida. `planilha.py`, `conferir.py` e `retrospectiva.py` servem para comparar o lote com uma planilha já preenchida, inclusive a que o `gerar.py` produziu.
 
 `consultar.py` só lê as saídas de uma execução, sem precisar abrir os arquivos inteiros. Depois do `gerar.py`: `resumo` mostra o que foi gerado, `pendencias`, `estado` e `itens` respondem sobre uma pendência ou uma célula, e `fiscal` grava `<exec>/pendencias-para-o-fiscal.md`, o arquivo que o analista leva ao Fiscal do cliente. Depois de `extrair.py`, `planilha.py` e `conferir.py`, numa pasta de execução só da revisão, `revisao` grava `<exec>/revisao.md`, com os erros e os ajustes. É o que a skill do plugin usa; ver "Instalar a skill" no `README.md`.
+
+`cenarios.py` monta a planilha de cenários de testes (skill `cenarios-de-teste`), depois da planilha de mapeamento validada pelo Fiscal: `regras` lista as linhas da Jornada Unificada e marca as em vermelho (já validadas pelo cliente), `referencias` resume o `itens.jsonl` por CFOP, percurso, contribuinte, origem e NCM com a NF-e mais recente de cada grupo, `gerar` grava a planilha a partir do `cenarios.json` que a skill monta e do modelo `docs/(Projeto) - Cenarios de testes.xlsx`, e `xmls` copia os XMLs das NF de referência, um por chave.
 
 ## O que cada script faz
 
@@ -44,6 +50,7 @@ python3 -I motor/consultar.py revisao <exec>
 | `mapa.py` | Pasta de execução | `mapa/`: `cenarios.json`, `mapa-<tipo>.tsv` (28 colunas), `resumo.json` | `criterios-de-cenario`, `mapa-tributario-por-cenario` |
 | `gerar.py` | Pasta de execução com `itens.jsonl`; modelo em `docs/`; `parametros.json` com o nome do cliente e o código da filial | `geracao/`: a planilha `.xlsx` preenchida, `linhas.json`, `estado.jsonl`, `pendencias.tsv`, `perfis.json`, `candidatos_terceiros.json`, `resumo.json` | `ESPECIFICACAO-GERAR.md` |
 | `consultar.py` | Pasta de execução; subcomandos `resumo`, `pendencias`, `estado`, `itens`, `fiscal` e `revisao` | Texto na tela (ou JSON, com `--json`); `fiscal` grava `<exec>/pendencias-para-o-fiscal.md` e `revisao` grava `<exec>/revisao.md`. Não altera nenhuma saída dos outros scripts. | `docs/especificacoes/2026-12-19-skill-portatil.md` |
+| `cenarios.py` | Planilha de mapeamento (`regras`); pasta de execução (`referencias`); `cenarios.json` e modelo em `docs/` (`gerar`); `cenarios.json` e lote (`xmls`) | `regras` e `referencias`: JSON; `gerar`: a planilha `.xlsx` com as abas Orientação, Painel de Gestão (fórmulas montadas para as empresas, responsáveis e pessoas) e Cenários de testes; `xmls`: `<chave>.xml` e `indice.csv`. Pessoa física sai sem CPF | `skills/cenarios-de-teste/` |
 | `xlsx.py` | — | Gravação do `.xlsx` a partir de uma cópia do modelo, sem tocar no original, e conferência do pacote gravado | `ESPECIFICACAO-GERAR.md` |
 | `comum.py` | — | Funções compartilhadas (números, textos, leitura dos arquivos) | — |
 
@@ -69,6 +76,7 @@ python3 -I motor/testes/test_conferir.py
 python3 -I motor/testes/test_xlsx.py
 python3 -I motor/testes/test_gerar.py
 python3 -I motor/testes/test_consultar.py
+python3 -I motor/testes/test_cenarios.py
 python3 -I motor/testes/test_plugin.py
 ```
 

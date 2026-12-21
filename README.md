@@ -10,8 +10,8 @@ Release de referência: 12.1.2510.
 | --- | --- |
 | `conhecimento/` | Cofre do Obsidian: conceitos do TDN, FAQs da Central TOTVS, leitura dos fontes da release, dicionário da planilha modelo, método de análise e memória do projeto. Comece por `conhecimento/00-inicio/inicio.md`. |
 | `motor/` | Scripts em Python, só biblioteca padrão, com testes. Ver `motor/LEIA-ME.md`. |
-| `skills/` e `.claude-plugin/` | A skill `mapeamento` e o catálogo do plugin do Claude Code. Ver "Instalar a skill". |
-| `docs/` | Planilha modelo de mapeamento e especificações (`docs/especificacoes/`). |
+| `skills/` e `.claude-plugin/` | As skills `mapeamento` e `cenarios-de-teste` e o catálogo do plugin do Claude Code. Ver "Instalar a skill". |
+| `docs/` | Planilhas modelo (mapeamento e cenários de testes) e especificações (`docs/especificacoes/`). |
 | `clientes/` | **Fora do git.** Insumos, execuções e relatórios de cada cliente. |
 
 ## Como usar
@@ -54,6 +54,8 @@ A skill `mapeamento` roda o motor dentro do Claude Code, em qualquer pasta da su
 Esta instalação pelo GitHub ainda não foi exercitada de ponta a ponta: a skill foi provada com um lote fictício, a partir de uma pasta local do plugin. Se algo falhar, avise o Sergio.
 
 **3. Usar.** Abra o Claude Code numa pasta de trabalho do cliente, **fora deste repositório**, e peça o que precisa, por exemplo "monta a planilha deste lote" ou `/configurador-tributos:mapeamento`. A skill pede o lote (ZIP ou pasta de XMLs), o CNPJ da filial, o nome curto do cliente e o código da filial, mostra o escopo e espera a sua confirmação antes de rodar. Tudo o que ela grava fica na pasta de trabalho: a geração em `execucao-AAAA-MM-DD-<rótulo>/` (a planilha, o mapa e o `pendencias-para-o-fiscal.md`) e a revisão de uma planilha já preenchida em `revisao-AAAA-MM-DD-<rótulo>/` (o `revisao.md`, só com erros e ajustes). Ela também explica uma pendência com o trecho do XML. Se a pasta de trabalho estiver dentro de um repositório git em que não está ignorada, ela avisa e pede confirmação, para dado de cliente não ir parar no git.
+
+**Cenários de testes.** Ao fim da geração, a skill pergunta se deve montar também a planilha de cenários de testes; o comando `/configurador-tributos:cenarios-de-teste` faz o mesmo a qualquer momento. Com as planilhas de mapeamento validadas pelo Fiscal (regras já validadas em vermelho) e o lote, ela grava a planilha com as abas Orientação, Painel de Gestão e Cenários de testes: para cada cenário, como incluir o pedido de venda, o resultado esperado na Planilha Financeira, a NF-e de referência e quem testa. A consultoria vai até a inclusão do pedido, sem faturar; o que depende de faturamento, transmissão ou entrada fica com o cliente. Com exportações do ERP do cliente (as consultas da skill), cada cenário traz os registros reais: cliente, produto, TES e tabela de preço. Tudo fica em `cenarios-AAAA-MM-DD-<rótulo>/`, na pasta de trabalho.
 
 **Atualizar.** A atualização automática vem desligada por padrão em catálogos de terceiros, como este. Para atualizar o plugin instalado à mão, use uma destas:
 

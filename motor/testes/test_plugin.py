@@ -39,6 +39,17 @@ REGRAS_FORA_DO_MOTOR = (
 )
 REGRAS_PERMITIDAS = REGRAS_DO_MOTOR + REGRAS_FORA_DO_MOTOR
 
+# Skill da planilha de cenários de testes: roda o cenarios.py e, quando falta a pasta de execução, o filtro, a
+# extração e o localizar.py. As mesmas regras fora do motor (versão do Python e as duas conferências de git).
+SKILL_CENARIOS = os.path.join(SKILLS, "cenarios-de-teste", "SKILL.md")
+REFERENCIA_CENARIOS = os.path.join(SKILLS, "cenarios-de-teste", "referencia")
+SCRIPTS_DA_SKILL_CENARIOS = ("cenarios", "filtrar", "extrair", "localizar")
+REGRAS_PERMITIDAS_CENARIOS = tuple('Bash(%s -I -B "${CLAUDE_PLUGIN_ROOT}/motor/%s.py" *)' % (python, script)
+                                   for script in SCRIPTS_DA_SKILL_CENARIOS
+                                   for python in FORMAS_DO_PYTHON) + REGRAS_FORA_DO_MOTOR
+# Referência citada pela skill de cenários: a dela, não as da skill mapeamento (python.md, gerar.md).
+REFERENCIA_CITADA_CENARIOS = re.compile(r"(?<!mapeamento/)referencia/([\w-]+\.(?:md|sql))")
+
 # Chamada de script do motor: o comando Python, as opções dele e o caminho do script.
 CHAMADA_DO_MOTOR = re.compile(
     r"(?:^|(?<=[\s`(\"']))(?:python3|python|py -3)((?:\s+-[A-Za-z0-9]+)*)\s+"
@@ -236,8 +247,8 @@ class TestSkills(unittest.TestCase):
 
     def test_referencias_usam_o_marcador(self):
         """${CLAUDE_PLUGIN_ROOT} não é trocado nas referências: ficaria literal e viraria caminho vazio no bash."""
-        arquivos = arquivos_de(REFERENCIA)
-        self.assertTrue(arquivos, "falta a pasta referencia/")
+        arquivos = arquivos_de(REFERENCIA) + arquivos_de(REFERENCIA_CENARIOS)
+        self.assertTrue(arquivos_de(REFERENCIA), "falta a pasta referencia/")
         for arquivo in arquivos:
             texto = ler_texto(arquivo)
             with self.subTest(arquivo=os.path.relpath(arquivo, RAIZ)):
@@ -258,6 +269,52 @@ class TestSkills(unittest.TestCase):
         self.assertTrue(existentes, "falta a pasta referencia/ com os arquivos da skill")
         self.assertEqual(sorted(citadas - existentes), [], "citadas no SKILL.md e que não existem")
         self.assertEqual(sorted(existentes - citadas), [], "arquivos de referencia/ que o SKILL.md não cita")
+
+
+class TestSkillCenarios(unittest.TestCase):
+    """A skill cenarios-de-teste: comando à parte, que a mapeamento oferece ao fim e que roda a qualquer momento."""
+
+    def campos(self):
+        self.assertTrue(os.path.isfile(SKILL_CENARIOS), "falta skills/cenarios-de-teste/SKILL.md")
+        campos = frontmatter(ler_texto(SKILL_CENARIOS))
+        self.assertIsNotNone(campos, "SKILL.md precisa começar com frontmatter YAML entre linhas ---")
+        return campos
+
+    def test_frontmatter(self):
+        campos = self.campos()
+        self.assertEqual(campos.get("name"), "cenarios-de-teste")
+        descricao = campos.get("description")
+        self.assertIsInstance(descricao, str)
+        self.assertTrue(0 < len(descricao) <= LIMITE_DESCRICAO, "description vazia ou longa demais")
+        for termo in ("cenários de testes", "Configurador de Tributos", "pedido de venda", "mapeamento"):
+            self.assertIn(termo, descricao)
+
+    def test_allowed_tools_so_tem_regras_da_lista(self):
+        regras = self.campos().get("allowed-tools")
+        self.assertIsInstance(regras, list, "allowed-tools como lista de regras")
+        self.assertEqual([r for r in regras if r not in REGRAS_PERMITIDAS_CENARIOS], [],
+                         "regra de allowed-tools fora da lista permitida")
+        self.assertEqual(len(regras), len(set(regras)), "regra repetida em allowed-tools")
+        self.assertEqual(sorted(set(REGRAS_PERMITIDAS_CENARIOS) - set(regras)), [],
+                         "regra permitida que faltou em allowed-tools")
+
+    def test_skill_define_o_marcador(self):
+        self.assertRegex(ler_texto(SKILL_CENARIOS), DEFINICAO_DO_MARCADOR)
+
+    def test_referencias_citadas_existem(self):
+        citadas = set(REFERENCIA_CITADA_CENARIOS.findall(ler_texto(SKILL_CENARIOS)))
+        existentes = {os.path.basename(c) for c in arquivos_de(REFERENCIA_CENARIOS)}
+        self.assertTrue(existentes, "falta a pasta referencia/ da skill de cenários")
+        self.assertEqual(sorted(citadas - existentes), [], "citadas no SKILL.md e que não existem")
+        self.assertEqual(sorted(existentes - citadas), [], "arquivos de referencia/ que o SKILL.md não cita")
+
+    def test_modelo_existe(self):
+        self.assertTrue(os.path.isfile(os.path.join(RAIZ, "docs", "(Projeto) - Cenarios de testes.xlsx")))
+
+    def test_mapeamento_oferece_o_comando(self):
+        comando = "/%s:cenarios-de-teste" % NOME_PLUGIN
+        self.assertIn(comando, ler_texto(SKILL))
+        self.assertIn(comando, ler_texto(os.path.join(REFERENCIA, "gerar.md")))
 
 
 class TestConferenciasDoTexto(unittest.TestCase):
