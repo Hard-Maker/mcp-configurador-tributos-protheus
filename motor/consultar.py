@@ -86,13 +86,13 @@ TIPOS_DE_PENDENCIA = ("CADASTRO", "PERFIL_UF", "DIFERIMENTO", "PARCELA_REDUZIDA"
                       "ALIQUOTA_AUSENTE", "ALIQUOTA_UNIDADE", "LISTA_PRODUTOS_LONGA", "CAMPO_FISCAL",
                       "DEVOLUCAO", "CONFLITO_ALIQUOTA_NCM", "CONFLITO_CIU", "NCM_SEM_REGRA",
                       "PERFIL_INSEPARAVEL",
-                      "TERCEIROS_CFOP_INTERNO", "ISS_RETENCOES", "VIGENCIA")
+                      "TERCEIROS_CFOP_INTERNO", "ISS_RETENCOES", "VIGENCIA", "PONTO_DO_LOTE")
 NOMES_DAS_ABAS = {"jornada": "Jornada Unificada", "regras_ncm": "Regras por NCM"}
 # Tipos cuja pergunta do motor traz o caso (operação, NCM, UF, produtos, item da lista): cada pendência tem a sua
 # (gerar.py). O arquivo do fiscal lista essas perguntas sob o bloco do tipo. Qualquer outro tipo cujas pendências
 # tragam mais de uma pergunta também é listado (CAMPO_FISCAL não: ele tem a sua subdivisão por coluna).
 TIPOS_COM_CASO = ("CADASTRO", "PERFIL_UF", "MEMORIA_MISTA", "LISTA_PRODUTOS_LONGA", "CONFLITO_ALIQUOTA_NCM",
-                  "CONFLITO_CIU", "NCM_SEM_REGRA", "PERFIL_INSEPARAVEL")
+                  "CONFLITO_CIU", "NCM_SEM_REGRA", "PERFIL_INSEPARAVEL", "PONTO_DO_LOTE")
 MAX_CASOS = 20
 # Tabelas de CAMPO_FISCAL do arquivo do Fiscal: por aba, o rótulo da coluna e o campo de linhas.json que ela lista
 # (CFOP na Jornada Unificada, NCM em Regras por NCM); até MAX_CHAVES_NA_TABELA valores por célula.

@@ -91,6 +91,11 @@
       "titulo": "Vigência inicial das regras",
       "pergunta": "Qual é a vigência inicial das regras desta planilha? A Jornada Unificada não tem coluna de vigência.",
       "impacto": "Não muda nenhuma célula. A resposta acompanha o aceite das regras, que registra quem aprovou e a vigência."
+    },
+    "PONTO_DO_LOTE": {
+      "titulo": "Pontos do XML a validar",
+      "pergunta": "Os XMLs trazem os casos abaixo, que costumam ser erro de emissão ou exceção da empresa. Em cada um, o que está no XML vale para a regra, ou a nota deve ser corrigida?",
+      "impacto": "Não muda nenhuma célula por si. A resposta pode mudar o CST, a alíquota ou o perfil das linhas que saíram destes itens."
     }
   },
   "campo_fiscal": {

@@ -311,6 +311,16 @@ class TesteLote(unittest.TestCase):
         self.assertNotIn("vDesc", item)
         self.assertEqual(item["data"], "2026-09-01")
 
+    def test_marca_da_suspensao_do_icms(self):
+        for texto, marca in (("Saída com SUSPENSÃO do ICMS, art. 1", True), ("ICMS suspenso conforme o RICMS", True),
+                             ("Suspensão do IPI. ICMS destacado", False), ("Sem observação", False)):
+            with self.subTest(texto=texto):
+                raiz = extrair.ET.fromstring("<nfeProc><NFe><infNFe Id='NFe1'><ide/><infAdic><infCpl>%s</infCpl></infAdic>"
+                                             "</infNFe></NFe></nfeProc>" % texto)
+                doc = extrair.ler_nfe(raiz)
+                self.assertEqual(doc.get("cita_suspensao_icms", False), marca)
+                self.assertNotIn(texto, repr(doc), "o texto das informações complementares não sai")
+
     def test_todos_os_tributos_e_grupos_aninhados(self):
         item = self.itens["Z0005 / 1"]
         self.assertEqual(item["IPI"], {"grupo": "IPITrib", "cEnq": "999", "CST": "50",

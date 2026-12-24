@@ -161,3 +161,26 @@ SELECT * FROM (
   FROM SB1010
   WHERE D_E_L_E_T_ = ' ' AND B1_MSBLQL <> '1' AND (<PARES_NCM_ORIGEM>)
 ) X WHERE N <= 5;
+
+-- Q16_regra_ncm : alíquotas da regra por NCM já cadastradas (CIU), para comparar com a aba
+-- Regras por NCM da planilha de mapeamento.
+SELECT CIU_FILIAL, CIU_TRIB, CIU_NCM, CIU_UFORI, CIU_UFDEST, CIU_ORIGEM, CIU_ALIQTR,
+       CIU_VIGINI, CIU_VIGFIM
+FROM CIU010
+WHERE D_E_L_E_T_ = ' ' AND CIU_TIPO = '4' AND CIU_NCM IN (<NCMS>)
+ORDER BY CIU_TRIB, CIU_NCM, CIU_UFORI, CIU_UFDEST;
+
+-- Q17_regras : status, vigência e perfis das regras de cálculo. F2B_STATUS 1 é em teste; 2 ou
+-- vazio, aprovada. F2B_ALTERA 1 é versão antiga, que o cálculo não lê.
+SELECT F2B_FILIAL, F2B_REGRA, F2B_DESC, F2B_TRIB, F2B_STATUS, F2B_VIGINI, F2B_VIGFIM,
+       F2B_PERFOP, F2B_PERFPR, F2B_PEROD, F2B_PERFPA
+FROM F2B010
+WHERE D_E_L_E_T_ = ' ' AND F2B_ALTERA <> '1'
+ORDER BY F2B_TRIB, F2B_PERFOP, F2B_REGRA;
+
+-- Q18_cfop_do_perfil : CFOPs de cada perfil de operação, para ligar a regra (F2B_PERFOP) ao CFOP
+-- do cenário.
+SELECT F23_FILIAL, F23_CODIGO, F23_CFOP
+FROM F23010
+WHERE D_E_L_E_T_ = ' '
+ORDER BY F23_CODIGO, F23_CFOP;

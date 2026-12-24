@@ -8,8 +8,10 @@ Uso:
     python3 -I motor/cenarios.py gerar <cenarios.json> <saida.xlsx> [--modelo <modelo.xlsx>] [--substituir]
     python3 -I motor/cenarios.py xmls <cenarios.json> <lote.zip-ou-pasta> <pasta-destino>
     python3 -I motor/cenarios.py consultas <cenarios.json> <saida.sql> [--sufixo 010] [--pasta-csv <pasta>]
-                                           [--alternativas <produto>]...
-    python3 -I motor/cenarios.py registros <cenarios.json> <pasta-dos-csv> <saida.json>
+                                           [--alternativas <produto>]... [--mapeamento <planilha.xlsx>]...
+    python3 -I motor/cenarios.py registros <cenarios.json> <pasta-dos-csv> <saida.json> [--data AAAA-MM-DD]
+    python3 -I motor/cenarios.py conferir-ncm <Q16.csv> <planilha-de-mapeamento.xlsx> <saida.json> --data AAAA-MM-DD
+                                              [--filial 01]
     python3 -I motor/cenarios.py acrescentar <atual.xlsx> <cenarios.json> <nova.xlsx>
     python3 -I motor/cenarios.py acrescentar <atual.xlsx> <valores.json> <nova.xlsx> --coluna E [--trocar-texto]
 
@@ -19,12 +21,15 @@ regras       lista as linhas da Jornada Unificada de uma planilha de mapeamento,
              (preenchimento ou fonte em tom de vermelho: regra já validada pelo cliente, fora dos testes).
 referencias  resume o itens.jsonl de uma execução do extrair.py por CFOP, percurso, contribuinte, origem e NCM,
              com a NF-e mais recente de cada grupo, para escolher a NF de referência de cada cenário.
-             CPF não sai: o destinatário pessoa física aparece só como "pessoa física".
+             CPF não sai: o destinatário pessoa física aparece só como "pessoa física". Marca o CST que mudou no
+             tempo para o mesmo participante, produto e CFOP (cst_superados).
 gerar        grava a planilha a partir de cenarios.json e do modelo em docs/: abas Orientação, Painel de Gestão
              (fórmulas montadas para as empresas, responsáveis e pessoas do projeto) e Cenários de testes.
 xmls         copia do lote os XMLs das NF de referência para uma pasta, um arquivo por chave, com indice.csv.
 consultas    grava as consultas SQL do ERP já filtradas pelo campo referencia dos cenários. Não acessa o ERP.
-registros    lê os CSVs exportados e acrescenta ao "como incluir" de cada cenário o bloco "Registros no ERP".
+registros    lê os CSVs exportados e acrescenta ao "como incluir" de cada cenário o bloco "Registros no ERP". Marca
+             como bloqueado o cenário com cadastro bloqueado, tributo sem regra, ou regra em teste ou fora da vigência.
+conferir-ncm compara a regra por NCM cadastrada (CSV da Q16) com a aba Regras por NCM: falta, sobra e alíquota diferente.
 acrescentar  põe cenários novos no fim de uma planilha que o time já usa ou, com --coluna, texto numa coluna dela.
              Grava sempre em arquivo novo e confere que nada do que existia mudou.
 
@@ -242,6 +247,40 @@ def _destinatario(item):
     return dict(_parte(item, "dest", "sem destinatário"), indIEDest=(item.get("dest") or {}).get("indIEDest"))
 
 
+def _somar_cst(historico, item):
+    """Datas de cada CST por tributo, para o mesmo participante, produto e CFOP. O documento fica só na memória."""
+    dest, emit = item.get("dest") or {}, item.get("emit") or {}
+    documento = tuple(p.get("CNPJ") or p.get("CPF") or p.get("idEstrangeiro") for p in (emit, dest))
+    data = item.get("data") or ""
+    for tributo in ("ICMS", "IPI", "PIS", "COFINS"):
+        cst = (item.get(tributo) or {}).get("CST") or (item.get(tributo) or {}).get("CSOSN")
+        if not cst:
+            continue
+        v = historico.setdefault((documento, item.get("cProd"), tributo), {}).get(cst)
+        if v is None:
+            v = historico[(documento, item.get("cProd"), tributo)][cst] = {"primeira_data": data, "ultima_data": data, "itens": 0}
+        v["itens"] += 1
+        v["primeira_data"] = min(v["primeira_data"], data)
+        if data >= v["ultima_data"]:
+            v["ultima_data"], v["chave"] = data, item.get("chave")
+
+
+def _cst_superados(historico):
+    """Os CSTs que deixaram de ser o mais recente. convivem: os dois períodos se cruzam, então não houve troca limpa."""
+    superados = []
+    for (_, produto, tributo), csts in historico.items():
+        ultima = max(v["ultima_data"] for v in csts.values())
+        atuais = sorted(cst for cst, v in csts.items() if v["ultima_data"] == ultima)
+        for cst, v in csts.items():
+            if cst not in atuais:
+                atual = csts[atuais[0]]
+                superados.append(dict(v, tributo=tributo, cst=cst, cProd=produto, superado_por=atuais,
+                                      atual_desde=atual["primeira_data"], convivem=v["ultima_data"] >= atual["primeira_data"],
+                                      chave_atual=atual["chave"]))
+    superados.sort(key=lambda s: (s["tributo"], str(s["cProd"]), s["cst"], str(s["chave"])))
+    return superados
+
+
 def resumir_referencias(pasta_execucao, cfop=None):
     grupos = {}
     for item in comum.ler_itens(pasta_execucao):
@@ -255,9 +294,10 @@ def resumir_referencias(pasta_execucao, cfop=None):
         if g is None:
             g = grupos[chave] = {"grupo": chave[0], "CFOP": chave[1], "uf_origem": chave[2], "uf_destino": chave[3],
                                  "indIEDest": chave[4], "orig": chave[5], "NCM": chave[6],
-                                 "_docs": set(), "itens": 0, "primeira_data": None, "ultima_data": None}
+                                 "_docs": set(), "_cst": {}, "itens": 0, "primeira_data": None, "ultima_data": None}
         g["_docs"].add(item.get("chave"))
         g["itens"] += 1
+        _somar_cst(g["_cst"], item)
         data = item.get("data") or ""
         if g["primeira_data"] is None or data < g["primeira_data"]:
             g["primeira_data"] = data
@@ -277,6 +317,7 @@ def resumir_referencias(pasta_execucao, cfop=None):
     saida = []
     for g in grupos.values():
         g["documentos"] = len(g.pop("_docs"))
+        g["cst_superados"] = _cst_superados(g.pop("_cst"))
         saida.append(g)
     saida.sort(key=lambda g: (str(g["grupo"]), str(g["CFOP"]), -g["documentos"], str(g["uf_destino"]),
                               str(g["indIEDest"]), str(g["orig"]), str(g["NCM"])))
@@ -371,6 +412,9 @@ def conferir_cenarios(dados, prefixo="CT-", maior=0):
         c["referencia"] = None
         if bruto.get("referencia") is not None:
             c["referencia"] = cenarios_erp.conferir_referencia(bruto["referencia"], onde)
+        c["bloqueio"] = bruto.get("bloqueio") or []
+        if not isinstance(c["bloqueio"], list) or not all(isinstance(b, str) and b.strip() for b in c["bloqueio"]):
+            raise ErroEntrada("%s: 'bloqueio' precisa ser uma lista de textos" % onde)
         cenarios.append(c)
     projeto["cenarios"] = cenarios
     return projeto
@@ -661,7 +705,8 @@ def gerar(caminho_json, saida, modelo=None, substituir=False):
     for c in projeto["cenarios"]:
         por_resp[c["responsavel"]] = por_resp.get(c["responsavel"], 0) + 1
     return {"saida": saida, "cenarios": len(projeto["cenarios"]), "por_responsavel": por_resp,
-            "sem_nf_de_referencia": [c["id"] for c in projeto["cenarios"] if not c["chave"]]}
+            "sem_nf_de_referencia": [c["id"] for c in projeto["cenarios"] if not c["chave"]],
+            "bloqueados": [c["id"] for c in projeto["cenarios"] if c["bloqueio"]]}
 
 
 # ---------------------------------------------------------------------------
@@ -758,19 +803,47 @@ def _ler_dados(caminho):
         raise ErroEntrada("não consegui ler %s: %s" % (caminho, erro)) from None
 
 
-def gravar_consultas(caminho_json, saida, sufixo="010", pasta_csv=None, alternativas=()):
-    texto, resumo = cenarios_erp.montar_sql(conferir_cenarios(_ler_dados(caminho_json)), sufixo, pasta_csv, alternativas)
+def ler_regras_ncm(caminho):
+    """Linhas da aba Regras por NCM: chave, alíquota em pontos percentuais e número da linha."""
+    pasta = planilha.ler_pasta(caminho)
+    aba = planilha.classificar_abas(pasta).get("regras_ncm")
+    if aba is None:
+        raise ErroEntrada("a planilha não tem a aba Regras por NCM (cabeçalho com NCM, TRIBUTO e ALIQUOTA): %s" % caminho)
+    linhas = []
+    for bruto in planilha.montar_registros(aba, planilha.montar_estrutura(aba)):
+        r = comum.Registro(bruto)
+        if not r.vazia and r.texto("N.C.M") and r.texto("TRIBUTO"):
+            linhas.append({"linha": r.linha, "tributo": r.texto("TRIBUTO"), "ncm": r.texto("N.C.M"), "aliquota": r.numero("ALIQUOTA"),
+                           "uf_origem": r.texto("UF_ORIGEM"), "uf_destino": r.texto("UF_DESTINO"), "origem": r.texto("ORIG_PROD")})
+    return linhas
+
+
+def conferir_ncm(caminho_csv, caminho_planilha, saida, data, filial=None):
+    linhas = ler_regras_ncm(caminho_planilha)
+    if not linhas:
+        raise ErroEntrada("a aba Regras por NCM está em branco: %s" % caminho_planilha)
+    try:
+        resultado = cenarios_erp.comparar_ncm(linhas, caminho_csv, cenarios_erp.conferir_data(data), filial)
+    except OSError as erro:
+        raise ErroEntrada("não consegui ler %s: %s" % (caminho_csv, erro)) from None
+    comum.gravar_json(saida, resultado)
+    return resultado
+
+
+def gravar_consultas(caminho_json, saida, sufixo="010", pasta_csv=None, alternativas=(), planilhas=()):
+    ncms = {cenarios_erp._ncm(l["ncm"]) for caminho in planilhas for l in ler_regras_ncm(caminho)}
+    texto, resumo = cenarios_erp.montar_sql(conferir_cenarios(_ler_dados(caminho_json)), sufixo, pasta_csv, alternativas, ncms)
     os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
     with open(saida, "w", encoding="utf-8", newline="\n") as arq:
         arq.write(texto)
     return resumo
 
 
-def gravar_registros(caminho_json, pasta_csv, saida):
+def gravar_registros(caminho_json, pasta_csv, saida, data=None):
     if os.path.exists(saida) and os.path.samefile(saida, caminho_json):
         raise ErroEntrada("a saída não pode ser o próprio cenarios.json: %s" % saida)
     dados = _ler_dados(caminho_json)
-    novos, resumo = cenarios_erp.preencher(dados, conferir_cenarios(dados), pasta_csv)
+    novos, resumo = cenarios_erp.preencher(dados, conferir_cenarios(dados), pasta_csv, cenarios_erp.conferir_data(data))
     conferir_cenarios(novos)                         # o texto com o bloco ainda cabe na célula
     comum.gravar_json(saida, novos)
     return resumo
@@ -1141,7 +1214,17 @@ def _imprimir_registros(resumo, saida):
     print("Registros acrescentados a %d cenários. Gravado em %s" % (len(resumo["cenarios"]), saida))
     for c in resumo["cenarios"]:
         tes = "TES %s, %s" % (c["tes"]["escolhida"], c["tes"]["criterio"]) if c["tes"] else "sem TES"
-        print("%s: %s; %d em Atenção" % (c["id"], tes, len(c["atencao"])))
+        print("%s: %s; %s; %d em Atenção" % (c["id"], "BLOQUEADO" if c["bloqueio"] else "sem bloqueio", tes, len(c["atencao"])))
+        for motivo in c["bloqueio"]:
+            print("  Bloqueio: %s" % motivo)
+    por_ponto = {}
+    for c in resumo["cenarios"]:
+        for ponto in c["nao_conferido"]:
+            por_ponto.setdefault(ponto, []).append(c["id"])
+    for ponto, ids in por_ponto.items():
+        print("Não conferido: %s: %s" % (ponto, ", ".join(ids)))
+    print("Bloqueados: %d de %d. O pré-voo não abre os perfis de UF, participante, produto e tipo de operação das regras."
+          % (sum(1 for c in resumo["cenarios"] if c["bloqueio"]), len(resumo["cenarios"])))
     for nome, falta in resumo["faltam"]:
         print("Não veio: %s. Fica sem preencher: %s" % (nome, falta))
     if resumo["ja_tinham"]:
@@ -1149,6 +1232,24 @@ def _imprimir_registros(resumo, saida):
     if resumo["sem_referencia"]:
         print("Aviso: com chave de NF-e e sem o campo referencia, sem registros: %s" % ", ".join(resumo["sem_referencia"]))
     _imprimir_avisos(resumo["avisos"])
+
+
+def _imprimir_ncm(r, saida):
+    print("Regra por NCM: %d chaves iguais, %d faltam no cadastro, %d com alíquota diferente, %d sobram. Gravado em %s"
+          % (r["iguais"], len(r["falta"]), len(r["diferente"]), len(r["sobra"]), saida))
+    sem_registro = sorted({f["ncm"] for f in r["falta"] if f["ncm_sem_registro"]})
+    avisos = []
+    if sem_registro:
+        avisos.append("%d NCMs sem nenhum registro no CSV: ou faltam no cadastro, ou a Q16 não as pediu (gere com --mapeamento)" % len(sem_registro))
+    if r["tributos_sem_cadastro"]:
+        avisos.append("tributos da planilha sem registro no CSV: %s. O cadastro pode usar outro código" % ", ".join(r["tributos_sem_cadastro"]))
+    for campo, texto in (("conflito_na_planilha", "chaves com mais de uma alíquota na planilha: a regra por NCM aceita uma só"),
+                         ("conflito_no_cadastro", "chaves cobertas por mais de uma alíquota vigente no cadastro")):
+        if r[campo]:
+            avisos.append("%d %s" % (len(r[campo]), texto))
+    if r["linhas_sem_aliquota"]:
+        avisos.append("%d linhas da aba sem alíquota, não comparadas" % len(r["linhas_sem_aliquota"]))
+    _imprimir_avisos(avisos)
 
 
 def main(argv=None):
@@ -1180,10 +1281,19 @@ def main(argv=None):
     p.add_argument("--pasta-csv", help="pasta em que os CSVs serão gravados, citada no cabeçalho")
     p.add_argument("--alternativas", action="append", default=[], metavar="PRODUTO",
                    help="inclui a Q15, com produtos de mesmo NCM e origem deste; pode repetir")
+    p.add_argument("--mapeamento", action="append", default=[], metavar="PLANILHA",
+                   help="põe na Q16 as NCMs da aba Regras por NCM desta planilha; pode repetir")
     p = sub.add_parser("registros", help="acrescenta os registros do ERP a partir dos CSVs exportados")
     p.add_argument("cenarios")
     p.add_argument("pasta_csv")
     p.add_argument("saida")
+    p.add_argument("--data", help="AAAA-MM-DD da emissão dos testes, para conferir a vigência das regras")
+    p = sub.add_parser("conferir-ncm", help="compara a regra por NCM cadastrada com a aba Regras por NCM")
+    p.add_argument("csv")
+    p.add_argument("planilha")
+    p.add_argument("saida")
+    p.add_argument("--data", required=True, help="AAAA-MM-DD da emissão dos testes")
+    p.add_argument("--filial", help="código da filial, quando a tabela não é compartilhada")
     p = sub.add_parser("acrescentar", help="cenários novos, ou uma coluna, numa planilha em uso")
     p.add_argument("atual")
     p.add_argument("dados")
@@ -1211,6 +1321,10 @@ def main(argv=None):
             resultado = resumir_referencias(args.execucao, args.cfop)
             comum.gravar_json(args.saida, resultado)
             print("%d grupos de CFOP, percurso, contribuinte, origem e NCM. Gravado em %s" % (resultado["grupos"], args.saida))
+            mudaram = sum(1 for g in resultado["referencias"] if g["cst_superados"])
+            if mudaram:
+                print("Aviso: %d grupos com CST que mudou no tempo para o mesmo participante e produto (cst_superados): use o mais "
+                      "recente e leve o anterior como ponto a validar" % mudaram)
         elif args.comando == "gerar":
             resultado = gerar(args.cenarios, args.saida, args.modelo, args.substituir)
             print("Planilha gravada: %s" % resultado["saida"])
@@ -1218,10 +1332,15 @@ def main(argv=None):
                 "%s %d" % kv for kv in sorted(resultado["por_responsavel"].items()))))
             if resultado["sem_nf_de_referencia"]:
                 print("Sem NF de referência: %s" % ", ".join(resultado["sem_nf_de_referencia"]))
+            if resultado["bloqueados"]:
+                print("Bloqueados até resolver o que está no como incluir: %s" % ", ".join(resultado["bloqueados"]))
         elif args.comando == "consultas":
-            _imprimir_consultas(gravar_consultas(args.cenarios, args.saida, args.sufixo, args.pasta_csv, args.alternativas), args.saida)
+            _imprimir_consultas(gravar_consultas(args.cenarios, args.saida, args.sufixo, args.pasta_csv, args.alternativas,
+                                                   args.mapeamento), args.saida)
         elif args.comando == "registros":
-            _imprimir_registros(gravar_registros(args.cenarios, args.pasta_csv, args.saida), args.saida)
+            _imprimir_registros(gravar_registros(args.cenarios, args.pasta_csv, args.saida, args.data), args.saida)
+        elif args.comando == "conferir-ncm":
+            _imprimir_ncm(conferir_ncm(args.csv, args.planilha, args.saida, args.data, args.filial), args.saida)
         elif args.comando == "acrescentar":
             if args.trocar_texto and not args.coluna:
                 raise ErroEntrada("--trocar-texto só vale com --coluna")

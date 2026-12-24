@@ -134,6 +134,22 @@ PERGUNTA = {
                  "desnecessária (vale o CST e a incidência de devolução da regra original); nota original "
                  "anterior à reforma exige a regra IBS/CBS 410/410031. A devolução é lançada com vínculo?",
 }
+# Pontos do XML que se repetiram nos projetos e que o Fiscal precisa ver (tipo PONTO_DO_LOTE): código -> pergunta.
+PONTOS_DO_LOTE = {
+    "CST_SAIDA_NA_ENTRADA": "Nota de entrada de emissão própria com CST de saída (IPI 50 a 99; PIS e COFINS 01 a 49). "
+                            "Qual CST de entrada vale?",
+    "CREDITO_COM_ALIQUOTA_CUMULATIVA": "PIS ou COFINS com CST de crédito (50 a 66) e alíquota do regime cumulativo "
+                                       "(0,65% ou 3%). Qual CST e qual alíquota valem?",
+    "CST_00_COM_ICMS_MENOR": "ICMS CST 00 com imposto menor que a alíquota sobre o valor da operação, sem redução de base "
+                             "no XML. Há redução ou desconto, com outro CST?",
+    "COFINS_IMPORTACAO_DUAS_ALIQUOTAS": "Importação (CFOP 3xxx) da mesma NCM com mais de uma alíquota de COFINS. Qual vale?",
+    "IE_COMO_NAO_CONTRIBUINTE": "Destinatário com inscrição estadual marcado como não contribuinte (indIEDest 9). O cadastro "
+                                "do cliente está certo? Muda DIFAL e FCP.",
+    "SUSPENSAO_COM_ICMS": "As informações complementares citam suspensão do ICMS, mas o XML traz o imposto destacado. "
+                          "A operação é suspensa ou tributada?",
+    "SEM_GRUPO_IBSCBS": "Nota de 2026 em diante, de emitente do regime normal, sem o grupo de IBS e CBS. "
+                        "Há dispensa ou o grupo faltou na emissão?",
+}
 CRITERIOS = [
     "Operação = (tributo, sentido, CFOP); o percurso não entra: o perfil de UF sai da cobertura dos pares.",
     "Tratamento T por tributo: CST/CSOSN, modo ou valor da alíquota, reduções e diferimento (seção 4.2).",
@@ -583,6 +599,8 @@ class Acumulado:
         self.datas = set()
         self.ufs_filial = collections.Counter()
         self.proprios = 0
+        self.pontos = {}               # código de PONTOS_DO_LOTE -> Evidencia
+        self.cofins_importacao = {}    # NCM -> alíquota de COFINS -> Evidencia
 
 
 def _grupo(dicionario, chave):
@@ -610,6 +628,9 @@ def acumular(itens, cnpj_filial=None, sem_difal=False):
         _acumular_ncm(acc, item)
         if grupo in PROPRIOS:
             acc.proprios += 1
+            for codigo in pontos_do_item(item):
+                acc.pontos.setdefault(codigo, conferir.Evidencia()).somar(item)
+            _somar_cofins_importacao(acc, item)
             presentes = set()
             for tributo, cfg in tributos_do_item(item, ativos):
                 presentes.add(tributo)
@@ -629,6 +650,51 @@ def acumular(itens, cnpj_filial=None, sem_difal=False):
                 ev.somar(item)
                 ncms.add(item.get("NCM"))
     return acc
+
+
+def pontos_do_item(item):
+    """Códigos de PONTOS_DO_LOTE que um item de emissão própria levanta."""
+    icms, ipi, pis, cofins = (comum.tributo(item, t) for t in ("ICMS", "IPI", "PIS", "COFINS"))
+    entre = lambda cst, a, b: bool(cst) and cst.isdigit() and a <= int(cst) <= b
+    if item.get("sentido") == "ENTRADA" and (
+            entre(ipi.get("CST"), 50, 99) or entre(pis.get("CST"), 1, 49) or entre(cofins.get("CST"), 1, 49)):
+        yield "CST_SAIDA_NA_ENTRADA"
+    if (entre(pis.get("CST"), 50, 66) and comum.dec(pis.get("pPIS")) == Decimal("0.65")) or (
+            entre(cofins.get("CST"), 50, 66) and comum.dec(cofins.get("pCOFINS")) == 3):
+        yield "CREDITO_COM_ALIQUOTA_CUMULATIVA"
+    aliquota, valor = comum.dec(icms.get("pICMS")), comum.dec(icms.get("vICMS"))
+    if icms.get("CST") == "00" and aliquota and valor is not None and not _positivo(icms.get("pRedBC")):
+        if _subtotal(item) * aliquota / 100 - valor > Decimal("0.05"):
+            yield "CST_00_COM_ICMS_MENOR"
+    dest = item.get("dest") or {}
+    if item.get("sentido") == "SAIDA" and dest.get("indIEDest") == "9" and re.search(r"\d", dest.get("IE") or ""):
+        yield "IE_COMO_NAO_CONTRIBUINTE"
+    if item.get("cita_suspensao_icms") and _positivo(icms.get("vICMS")):
+        yield "SUSPENSAO_COM_ICMS"
+    crt = (item.get("emit") or {}).get("CRT")
+    if (item.get("data") or "") >= "2026-01-01" and "IBSCBS" not in item and crt not in ("1", "4"):
+        yield "SEM_GRUPO_IBSCBS"
+
+
+def _somar_cofins_importacao(acc, item):
+    aliquota = comum.num(comum.tributo(item, "COFINS").get("pCOFINS"))
+    if (item.get("CFOP") or "").startswith("3") and aliquota is not None and item.get("NCM"):
+        acc.cofins_importacao.setdefault(item["NCM"], {}).setdefault(aliquota, conferir.Evidencia()).somar(item)
+
+
+def pendencias_do_lote(acc):
+    """Uma pendência PONTO_DO_LOTE por ponto encontrado e, na COFINS da importação, por NCM."""
+    achados = [(codigo, PONTOS_DO_LOTE[codigo], [acc.pontos[codigo]], "") for codigo in PONTOS_DO_LOTE if codigo in acc.pontos]
+    codigo = "COFINS_IMPORTACAO_DUAS_ALIQUOTAS"
+    for ncm, por_aliquota in sorted(acc.cofins_importacao.items()):
+        if len(por_aliquota) > 1:
+            aliquotas = " e ".join("%s%%" % a for a in sorted(por_aliquota, key=Decimal))
+            achados.append((codigo + ncm, "%s NCM %s: %s." % (PONTOS_DO_LOTE[codigo], ncm, aliquotas), list(por_aliquota.values()), ""))
+    return [{"id": "P" + _sha1(["PONTO_DO_LOTE", codigo]), "tipo": "PONTO_DO_LOTE", "aba": "jornada", "escopo": "global",
+             "linha_id": "", "celula": "", "itens": sum(ev.itens for ev in evidencias),
+             "documentos": len(set().union(*(ev.documentos for ev in evidencias))),
+             "exemplos": [r for ev in evidencias for r in ev.exemplos][:MAX_EXEMPLOS], "pergunta": pergunta, "sugestao": sugestao}
+            for codigo, pergunta, evidencias, sugestao in achados]
 
 
 def _taxa_ii(trib):
@@ -1904,7 +1970,7 @@ def processar(pasta, modelo, params, sem_difal=False, itens=None):
     r.falhas = falhas
     r.estado = registros_de_estado(r.jornada, r.ncm, modelo)
     r.pendencias = (pend_jornada + pend_ncm + pendencias_ncm_sem_regra(faltas_ncm) + pendencias_devolucao(r.jornada)
-                    + pendencias_globais(acc) + pendencias_de_celulas(r.estado))
+                    + pendencias_globais(acc) + pendencias_do_lote(acc) + pendencias_de_celulas(r.estado))
     r.resumo = _resumo(r, inventario, resumo_lote, avisos_ncm + avisos_alq, pend_jornada)
     return r
 

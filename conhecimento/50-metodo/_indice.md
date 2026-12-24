@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-21
+revisao: 2026-12-24
 fontes: []
 tags: [indice, metodo]
 ---
@@ -30,6 +30,7 @@ Como a equipe lê documentos fiscais, separa cenários e propõe valores para o 
 | 10 | [[memoria-de-calculo]] | Base com e sem IPI e conferência do imposto. |
 | 11 | [[retrospectiva-temporal]] | Quanto o histórico antecipa o período seguinte. |
 | 12 | [[validacao-independente]] | Como validar fora do lote que orientou o método. |
+| 13 | [[licoes-da-parametrizacao-e-dos-testes]] | Convenções de cadastro e o que mais travou os testes no primeiro projeto. |
 
 ## Do método ao motor
 

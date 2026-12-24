@@ -36,6 +36,7 @@ Não cole o arquivo na conversa. Diga, em poucas linhas:
 - quantas pendências e em quantos assuntos;
 - os três ou quatro assuntos maiores, cada um com a pergunta numa frase e o que a resposta muda na planilha;
 - os assuntos que pedem decisão de desenho do Fiscal, não só um código: `PERFIL_INSEPARAVEL` (como separar produtos com dois tratamentos), `TERCEIROS_CFOP_INTERNO` (CFOP de entrada das notas de compra), `VIGENCIA`;
+- `PONTO_DO_LOTE`: casos do XML que costumam ser erro de emissão ou exceção (CST de saída em entrada, crédito com alíquota cumulativa, CST 00 com ICMS menor, inscrição estadual como não contribuinte, suspensão citada com ICMS cheio, falta do grupo de IBS e CBS). Não mudam célula: a resposta diz se a linha gerada vale;
 - o caminho do arquivo, pronto para repassar.
 
 Se o analista quiser entender um assunto antes de levá-lo, siga `explicar.md`.

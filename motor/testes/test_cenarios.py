@@ -20,6 +20,7 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from decimal import Decimal
 
 MOTOR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
@@ -240,6 +241,28 @@ class TestReferencias(Base):
         self.assertNotIn("00000000191", texto)
         self.assertNotIn("00000000272", texto)
 
+    def test_cst_superado(self):
+        def nota(chave, data, cst, cliente="11111111000191", produto="P1"):
+            return {"chave": chave, "data": data, "grupo": "PROPRIA_SAIDA", "CFOP": "6102", "uf_origem": "SP", "uf_destino": "RJ",
+                    "dest": {"CNPJ": cliente, "UF": "RJ", "indIEDest": "1"}, "NCM": "95030099", "cProd": produto,
+                    "ICMS": {"grupo": "ICMS", "CST": cst, "orig": "1"}}
+        itens = [nota("A1", "2026-01-10", "20"), nota("A2", "2026-03-10", "00"), nota("A3", "2026-04-10", "00"),
+                 nota("B1", "2026-01-10", "20", cliente="22222222000191"),                 # outro cliente: não é troca
+                 nota("C1", "2026-02-01", "00", produto="P2"), nota("C2", "2026-03-01", "20", produto="P2"),
+                 nota("C3", "2026-04-01", "00", produto="P2")]                             # os dois períodos se cruzam
+        with open(os.path.join(self.pasta, "itens.jsonl"), "w", encoding="utf-8") as arq:
+            arq.write("\n".join(json.dumps(i) for i in itens) + "\n")
+        saida = os.path.join(self.pasta, "ref.json")
+        codigo, texto, erro = self.rodar("referencias", self.pasta, saida)
+        self.assertEqual(codigo, 0, erro)
+        self.assertIn("CST que mudou no tempo", texto)
+        with open(saida, encoding="utf-8") as arq:
+            (grupo,) = json.load(arq)["referencias"]
+        a, b = grupo["cst_superados"]
+        self.assertEqual((a["cProd"], a["cst"], a["superado_por"], a["ultima_data"], a["atual_desde"], a["convivem"], a["chave_atual"]),
+                         ("P1", "20", ["00"], "2026-01-10", "2026-03-10", False, "A3"))
+        self.assertEqual((b["cProd"], b["cst"], b["convivem"]), ("P2", "20", True))
+
     def test_pasta_sem_itens(self):
         codigo, _, erro = self.rodar("referencias", self.pasta, os.path.join(self.pasta, "r.json"))
         self.assertEqual(codigo, cenarios.CODIGO_USO)
@@ -324,6 +347,16 @@ CSVS = {
 }
 
 
+# Regras do Configurador (Q17 e Q18), à parte: só os testes do pré-voo as usam.
+REGRAS = {
+    "Q17_regras": "F2B_FILIAL;F2B_REGRA;F2B_DESC;F2B_TRIB;F2B_STATUS;F2B_VIGINI;F2B_VIGFIM;F2B_PERFOP;F2B_PERFPR;F2B_PEROD;F2B_PERFPA\n"
+                  ";R01;ICMS;ICMS;2;20260101;;OP6102;PR1;UF1;PA1\n;R02;IPI;IPI;1;20260101;;OP6102;PR1;UF1;PA1\n"
+                  ";R03;PIS;PIS;;20250101;20251231;OP6102;PR1;UF1;PA1\n;R04;ICMS B;ICMS;2;20260101;;OPMISTO;PR1;UF1;PA1\n"
+                  ";R05;DIFAL;DIFAL;2;20260101;;OP5102;PR1;UF1;PA1\n",
+    "Q18_cfop_do_perfil": "F23_FILIAL;F23_CODIGO;F23_CFOP\n;OP6102;6102\n;OPMISTO;6202\n;OPMISTO;6102\n;OP5102;5102\n",
+}
+
+
 class TestPremissas(Base):
     def test_falta_planilha_e_xml(self):
         codigo, texto, _ = self.rodar("premissas")
@@ -368,6 +401,64 @@ class TestCampoReferencia(Base):
                 self.assertFalse(os.path.exists(saida))
 
 
+class TestConferirNcm(Base):
+    CABECALHO = "CIU_FILIAL;CIU_TRIB;CIU_NCM;CIU_UFORI;CIU_UFDEST;CIU_ORIGEM;CIU_ALIQTR;CIU_VIGINI;CIU_VIGFIM\n"
+
+    def planilha(self, *linhas):
+        """Planilha de mapeamento fictícia, gravada pelo próprio motor a partir do modelo em branco."""
+        p = os.path.join(self.pasta, "mapeamento.xlsx")
+        colunas = ("A", "C", "E", "F", "J", "K", "L")
+        cenarios.xlsx.gravar_modelo(os.path.join(cenarios.RAIZ, "docs", "(Cliente) - Mapeamento Configurador de Tributos.xlsx"), p, [],
+                                    [dict(zip(colunas, ("SAÍDA", ncm, tributo, Decimal(aliquota), uo, ud, orig)))
+                                     for tributo, ncm, uo, ud, orig, aliquota in linhas])
+        return p
+
+    def comparar(self, csv, linhas, *opcoes):
+        caminho, saida = os.path.join(self.pasta, "Q16_regra_ncm.csv"), os.path.join(self.pasta, "ncm.json")
+        with open(caminho, "w", encoding="utf-8", newline="") as arq:
+            arq.write(self.CABECALHO + csv)
+        codigo, texto, erro = self.rodar("conferir-ncm", caminho, self.planilha(*linhas), saida, "--data", "2026-12-24", *opcoes)
+        if codigo:
+            return codigo, texto, erro
+        with open(saida, encoding="utf-8") as arq:
+            return codigo, texto, json.load(arq)
+
+    def test_falta_sobra_e_diferente(self):
+        linhas = [("ICMS", "95030099", "SP", "SP", "1", "18"), ("ICMS", "95030099", "SP", "RJ", "1", "4"),
+                  ("ICMS", "95030010", "SP", "SP", "0", "18"), ("ICMS", "01012100", "SP", "SP", "0", "7"),
+                  ("IPI", "95030099", "SP", "SP", "1", "6.5"), ("ICMS", "95030099", "SP", "MG", "1", "4"),
+                  ("ICMS", "95030099", "SP", "MG", "1", "12")]
+        csv = (";ICMS;95030099;SP;SP;1;18;20260101;\n;ICMS;95030099;SP;RJ;1;12,00;20260101;\n"
+               ";ICMS;95030099;SP;RJ;1;4;20250101;20251231\n;ICMS;95030010;SP;RJ;0;12;20260101;\n"
+               ";ICMS;95030099;SP;MG;1;4;;\n;IPI;95030099;**;**;*;6.5;20260101;\n")
+        codigo, texto, r = self.comparar(csv, linhas)
+        self.assertEqual(codigo, 0, r)
+        self.assertEqual(r["iguais"], 2)                                   # o curinga do IPI cobre a linha
+        self.assertEqual([(d["uf_destino"], d["na_planilha"], d["no_cadastro"]) for d in r["diferente"]], [("RJ", ["4"], ["12"])])
+        self.assertEqual([(f["ncm"], f["ncm_sem_registro"]) for f in r["falta"]], [("01012100", True), ("95030010", False)])
+        self.assertEqual([(s["ncm"], s["uf_destino"], s["aliquota"]) for s in r["sobra"]], [("95030010", "RJ", "12")])
+        self.assertEqual([c["na_planilha"] for c in r["conflito_na_planilha"]], [["4", "12"]])
+        self.assertEqual(r["fora_da_vigencia"], 1)
+        self.assertIn("aceita uma só", texto)
+
+    def test_filial_e_entradas_invalidas(self):
+        linha = [("ICMS", "95030099", "SP", "SP", "1", "18")]
+        csv = "00;ICMS;95030099;SP;SP;1;18;;\n01;ICMS;95030099;SP;SP;1;12;;\n"
+        codigo, _, erro = self.comparar(csv, linha)
+        self.assertEqual(codigo, cenarios.CODIGO_USO)
+        self.assertIn("--filial", erro)
+        self.assertEqual(self.comparar(csv, linha, "--filial", "01")[2]["diferente"][0]["no_cadastro"], ["12"])
+        self.assertEqual(self.comparar(csv, linha, "--data", "24/12/2026")[0], cenarios.CODIGO_USO)
+
+    def test_ncms_da_planilha_entram_na_q16(self):
+        saida = os.path.join(self.pasta, "c.sql")
+        codigo, _, erro = self.rodar("consultas", self.json(projeto(cenarios=[cenario(referencia())])), saida, "--mapeamento",
+                                     self.planilha(("ICMS", "01012100", "SP", "SP", "0", "18")))
+        self.assertEqual(codigo, 0, erro)
+        with open(saida, encoding="utf-8") as arq:
+            self.assertIn("CIU_NCM IN ('01012100', '95030099')", arq.read())
+
+
 class TestConsultas(Base):
     def sql(self, lista, *opcoes):
         saida = os.path.join(self.pasta, "consultas-erp.sql")
@@ -381,9 +472,11 @@ class TestConsultas(Base):
 
     def test_so_venda(self):
         sql, texto = self.sql([cenario(referencia())], "--sufixo", "020", "--pasta-csv", "C:/saida do erp")
-        self.assertEqual(self.consultas_de(sql), {"Q00", "Q01", "Q05", "Q06", "Q07", "Q08", "Q09", "Q11"})
+        self.assertEqual(self.consultas_de(sql), {"Q00", "Q01", "Q05", "Q06", "Q07", "Q08", "Q09", "Q11", "Q16", "Q17", "Q18"})
         self.assertNotRegex(sql, r"<[A-Z_]+>")
-        self.assertNotRegex(sql, r"\b[SD][A-Z0-9]{2}010\b")
+        self.assertNotRegex(sql, r"\b[A-Z][A-Z0-9]{2}010\b")
+        self.assertIn("FROM F23020", sql)
+        self.assertIn("CIU_NCM IN ('95030099')", sql)
         self.assertIn("FROM SA1020", sql)
         self.assertIn("C:/saida do erp", sql)
         self.assertIn("'%s', '%s'" % (FILIAL_A, CLIENTE_A), sql)
@@ -430,9 +523,9 @@ class TestRegistros(Base):
                     arq.write(texto)
         return destino
 
-    def registrar(self, lista, pasta):
+    def registrar(self, lista, pasta, *opcoes):
         saida = os.path.join(self.pasta, "cenarios-erp.json")
-        codigo, texto, erro = self.rodar("registros", self.json(projeto(cenarios=lista)), pasta, saida)
+        codigo, texto, erro = self.rodar("registros", self.json(projeto(cenarios=lista)), pasta, saida, *opcoes)
         self.assertEqual(codigo, 0, erro)
         with open(saida, encoding="utf-8") as arq:
             bruto = arq.read()
@@ -552,6 +645,59 @@ class TestRegistros(Base):
                 self.assertEqual(codigo, cenarios.CODIGO_USO)
                 self.assertIn(trecho, erro)
                 self.assertFalse(os.path.exists(saida))
+
+    def test_pre_voo_das_regras(self):
+        esperado = "ICMS CST 00: 18%\nIPI CST 50: 6,5%\nPIS/COFINS CST 01: 1,65% e 7,6%\nDIFAL: não se aplica"
+        pasta = self.exportar(**REGRAS)
+        (c,), texto, _ = self.registrar([cenario(referencia(), resultado_esperado=esperado)], pasta, "--data", "2026-12-24")
+        motivos = "\n".join(c["bloqueio"])
+        self.assertIn("Regra de IPI em teste (R02)", motivos)
+        self.assertIn("Regra de PIS fora da vigência em 24/12/2026: R03", motivos)
+        self.assertIn("Falta a regra de COFINS para o CFOP 6102 (nenhuma regra com o código COF", motivos)
+        self.assertNotIn("ICMS", motivos)
+        self.assertNotIn("DIFAL", motivos)
+        # Dois perfis de operação com o mesmo CFOP e os outros três iguais: duas linhas do mesmo tributo.
+        self.assertIn("ICMS pode sair em duas linhas: as regras R01, R04", c["como_incluir"])
+        self.assertIn("Bloqueado, resolver antes de testar:\n- ", c["como_incluir"])
+        self.assertIn("CT-001: BLOQUEADO", texto)
+        self.assertIn("Bloqueados: 1 de 1", texto)
+        # Sem a data, a vigência não é conferida, e isso é dito.
+        (c,), texto, _ = self.registrar([cenario(referencia(), resultado_esperado="ICMS CST 00: 18%\nPIS CST 01: 1,65%")], pasta)
+        self.assertEqual(c["bloqueio"], [])
+        self.assertIn("Não conferido: vigência das regras", texto)
+
+    def test_pre_voo_sem_regras_nao_afirma_nada(self):
+        (c,), texto, _ = self.registrar([cenario(referencia())], self.exportar())
+        self.assertEqual(c["bloqueio"], [])
+        self.assertIn("Não conferido: regras do Configurador", texto)
+        self.assertIn("Não veio: Q17_regras.csv", texto)
+
+    def test_pre_voo_dos_cadastros(self):
+        difal = dict(resultado_esperado="ICMS CST 00: 12%\nDIFAL e FECP: 8%")
+        vazio = CSVS["Q01_clientes"].replace(";J;1;", ";J;;").replace(";J;2;", ";J;;")
+        (c,), _, _ = self.registrar([cenario(referencia(indIEDest="9"), **difal)], self.exportar(Q01_clientes=vazio))
+        self.assertIn("Cliente sem A1_CONTRIB: DIFAL", c["bloqueio"][0])
+        # Havendo cadastro do mesmo CNPJ coerente com a NF, ele vence o da última nota.
+        (c,), _, _ = self.registrar([cenario(referencia(indIEDest="9"), **difal)], self.exportar())
+        self.assertIn("- Cliente: 000002/01", c["como_incluir"])
+        self.assertEqual(c["bloqueio"], [])
+        # Filial de destino fora do cadastro de clientes: não há transferência.
+        (c,), _, _ = self.registrar([cenario(referencia(documento=FILIAL_B, cfop="6152"))], self.exportar())
+        self.assertIn("Filial da transferência sem cadastro de cliente", c["bloqueio"][0])
+        (c,), _, _ = self.registrar([cenario(referencia(produto="P2"))], self.exportar())
+        self.assertIn("Produto bloqueado", c["bloqueio"][0])
+
+    def test_bloqueio_aparece_ao_gerar(self):
+        entrada = self.json(projeto(cenarios=[cenario(bloqueio=["Falta a regra."])]))
+        codigo, texto, erro = self.rodar("gerar", entrada, os.path.join(self.pasta, "b.xlsx"))
+        self.assertEqual(codigo, 0, erro)
+        self.assertIn("Bloqueados até resolver", texto)
+        self.assertEqual(self.rodar("gerar", self.json(projeto(cenarios=[cenario(bloqueio="x")])), os.path.join(self.pasta, "c.xlsx"))[0],
+                         cenarios.CODIGO_USO)
+
+    def test_tributos_do_resultado_esperado(self):
+        texto = "ICMS-ST CST 10: 18%\n- ICMS CST 10: 12%\nIBS/CBS CST 000: 0,1% e 0,9%\nDIFAL e FECP: 6% e 2%\nIPI CST 53: sem valor\nConferir o PIS."
+        self.assertEqual(cenarios.cenarios_erp.tributos_esperados(texto), ["ICMS-ST", "ICMS", "IBS", "CBS", "DIFAL", "FCP", "IPI"])
 
     def test_registros_seguem_para_a_planilha(self):
         saida = os.path.join(self.pasta, "cenarios-erp.json")

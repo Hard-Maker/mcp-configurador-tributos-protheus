@@ -61,6 +61,7 @@ O `cenarios.py` lê este arquivo no `gerar`, no `consultas`, no `registros`, no 
 | `cenarios[].chave` | não | Coluna NF-e de referência: 44 dígitos. |
 | `cenarios[].responsavel` | sim | Coluna Responsável: `consultoria` ou `responsavel_cliente`. |
 | `cenarios[].observacoes` | não | Coluna Observações. |
+| `cenarios[].bloqueio` | não | Lista de textos com o que impede o teste. O `registros` preenche; o `gerar` lista os cenários bloqueados. O motivo vai no `como_incluir`, não numa coluna. |
 | `cenarios[].referencia` | não | Não vai para a planilha. É o que o `consultas` e o `registros` usam. Preencha em todo cenário com NF de referência. |
 
 Campos de `referencia` (todos em texto):

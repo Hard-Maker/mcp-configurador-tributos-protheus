@@ -64,11 +64,13 @@ Limites do motor achados ao construir a skill. A etapa 8 não mexe nos scripts e
 
 ## Cenários de testes e consultas do ERP (24/12/2026)
 
-Plugin 0.4.0, especificação em `docs/especificacoes/2026-12-24-cenarios-de-teste.md`. A skill `cenarios-de-teste`, opcional, confere as premissas, pergunta o destino e gera a planilha ou acrescenta numa que o time já usa; a skill `consultas-erp` escreve o SQL e lê os CSVs. Falta:
+Plugin 0.4.0, especificação em `docs/especificacoes/2026-12-24-cenarios-de-teste.md`, e 0.5.0, com as regras aprendidas nos testes ([[licoes-da-parametrizacao-e-dos-testes]]). A skill `cenarios-de-teste`, opcional, confere as premissas, pergunta o destino e gera a planilha ou acrescenta numa que o time já usa; a skill `consultas-erp` escreve o SQL e lê os CSVs. Falta:
 
 - Usar as duas skills numa sessão de verdade, com o plugin instalado. Em 24/12/2026 o Claude Code registrou o plugin 0.4.0 com as três skills (`claude --plugin-dir`), mas a invocação não foi provada: a sessão sem interface parou no pedido de permissão.
 - Rodar as consultas geradas num ambiente do Protheus: a Q15 nunca foi executada, e a Q03 passou a filtrar pela UF do cenário.
 - Conferir na Q10, na Q13 e na Q14 o tipo do documento: em nota de devolução ou beneficiamento, o código gravado em `D1_FORNECE` pode ser de cliente, e em `D2_CLIENTE`, de fornecedor `[inferência]`; a junção com `SA2` ou `SA1` traria o cadastro errado.
+- Executar a Q16, a Q17 e a Q18 num ambiente: os nomes vêm dos fontes `[código]`. A Q18 (perfil de operação e CFOP) não estava na especificação; sem ela a regra não se liga ao CFOP do cenário.
+- O pré-voo confere só o CFOP e, para linha repetida, perfis de mesmo código. Abrir os perfis de UF, participante e produto (`F21`, `F22`, `F24`) acharia sobreposição entre perfis diferentes.
 - Testar o envio ao Google Drive e a escrita numa planilha do Google com a saída do motor.
 
 ## Notas citadas e ainda não escritas

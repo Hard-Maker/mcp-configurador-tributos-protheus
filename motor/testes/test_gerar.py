@@ -315,6 +315,42 @@ class G8Escrituracao(unittest.TestCase):
         self.assertEqual(sugestoes, ["IP4901 - IPI | CST 49", "IP4902 - IPI | CST 49"])
 
 
+class PontosDoLote(unittest.TestCase):
+    """PONTO_DO_LOTE: o que se repetiu nos mapas e vai ao Fiscal sem mudar célula nem linha."""
+
+    def codigos(self, **campos):
+        return list(gerar.pontos_do_item(item(**campos)))
+
+    def test_item_normal_nao_levanta_nada(self):
+        self.assertEqual(self.codigos(), [])
+        self.assertEqual(gerar.pendencias_do_lote(gerar.acumular([item()], FILIAL)), [])
+
+    def test_cada_ponto(self):
+        entrada = {"sentido": "ENTRADA", "grupo": "PROPRIA_ENTRADA", "CFOP": "1202"}
+        credito = {"PIS": {"CST": "50", "pPIS": "0.6500"}, "COFINS": {"CST": "50", "pCOFINS": "3.0000"}, "IPI": {"CST": "03"}}
+        self.assertEqual(self.codigos(**entrada), ["CST_SAIDA_NA_ENTRADA"])
+        self.assertEqual(self.codigos(**dict(entrada, **credito)), ["CREDITO_COM_ALIQUOTA_CUMULATIVA"])
+        self.assertEqual(self.codigos(ICMS={"vBC": "60.00", "vICMS": "10.80"}), ["CST_00_COM_ICMS_MENOR"])
+        self.assertEqual(self.codigos(dest={"indIEDest": "9", "IE": "123"}), ["IE_COMO_NAO_CONTRIBUINTE"])
+        self.assertEqual(self.codigos(dest={"indIEDest": "9", "IE": "ISENTO"}), [])
+        self.assertEqual(self.codigos(cita_suspensao_icms=True), ["SUSPENSAO_COM_ICMS"])
+        sem_grupo = item()
+        del sem_grupo["IBSCBS"]
+        self.assertEqual(list(gerar.pontos_do_item(sem_grupo)), ["SEM_GRUPO_IBSCBS"])
+        self.assertEqual(list(gerar.pontos_do_item(dict(sem_grupo, data="2025-12-31"))), [])
+        self.assertEqual(list(gerar.pontos_do_item(dict(sem_grupo, emit={"CNPJ": FILIAL, "CRT": "1"}))), [])
+
+    def test_uma_pendencia_por_ponto_e_por_ncm(self):
+        importacao = {"sentido": "ENTRADA", "grupo": "PROPRIA_ENTRADA", "CFOP": "3102", "IPI": {"CST": "00"}, "PIS": {"CST": "50"}}
+        itens = [item(cita_suspensao_icms=True), item(cita_suspensao_icms=True),
+                 item(**dict(importacao, COFINS={"CST": "50", "pCOFINS": "9.6500"})),
+                 item(**dict(importacao, COFINS={"CST": "50", "pCOFINS": "10.6500"}))]
+        pendencias = gerar.pendencias_do_lote(gerar.acumular(itens, FILIAL))
+        self.assertEqual([(p["tipo"], p["itens"], p["escopo"]) for p in pendencias], [("PONTO_DO_LOTE", 2, "global")] * 2)
+        self.assertIn("9.65% e 10.65%", pendencias[1]["pergunta"])
+        self.assertEqual(len({p["id"] for p in pendencias}), 2)
+
+
 class G9RegrasPorNcm(unittest.TestCase):
     def ncm(self, itens, sem_difal=False):
         acc = gerar.acumular(itens, FILIAL, sem_difal)

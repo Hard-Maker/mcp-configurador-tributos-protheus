@@ -282,6 +282,10 @@ def ler_item(det) -> dict:
     return item
 
 
+# "Suspensão" e "ICMS" na mesma frase: a suspensão do IPI, a mais comum, não conta.
+SUSPENSAO_DO_ICMS = re.compile(r"SUSPENS[^.;]{0,80}\bICMS|\bICMS\b[^.;]{0,80}SUSPENS", re.I)
+
+
 def ler_nfe(raiz) -> dict:
     """Cabeçalho e itens do documento, ainda sem a visão da filial."""
     inf = raiz.find("NFe/infNFe")
@@ -304,6 +308,9 @@ def ler_nfe(raiz) -> dict:
     # Dados de cobrança e pagamento do documento, repetidos em cada item.
     doc["nDup"] = len(inf.findall("cobr/dup"))
     doc["tPag"] = sorted({tpag.text or "" for tpag in inf.findall("pag/detPag/tPag")})
+    # Só a marca: o texto das informações complementares pode ter dado pessoal e não sai daqui.
+    if any(SUSPENSAO_DO_ICMS.search(n.text or "") for n in inf.findall("infAdic/infCpl") + inf.findall("infAdic/infAdFisco")):
+        doc["cita_suspensao_icms"] = True
     doc["itens"] = [ler_item(det) for det in inf.findall("det")]
     # O conteúdo comparado entre chaves iguais é o infNFe, sem o protocolo.
     inf.tail = None

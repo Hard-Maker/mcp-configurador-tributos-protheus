@@ -546,7 +546,9 @@ Cada P gera uma linha em pendencias.tsv, com o tipo `CAMPO_FISCAL` ou o tipo esp
 - Por célula: CADASTRO, PERFIL_UF, DIFERIMENTO, PARCELA_REDUZIDA, CST_DEVOLUCAO, MEMORIA_MISTA, ALIQUOTA_AUSENTE, ALIQUOTA_UNIDADE, LISTA_PRODUTOS_LONGA e CAMPO_FISCAL.
 - Por linha ou grupo de linhas: DEVOLUCAO, CONFLITO_ALIQUOTA_NCM, CONFLITO_CIU e NCM_SEM_REGRA.
 - Por operação: PERFIL_INSEPARAVEL.
-- Globais: TERCEIROS_CFOP_INTERNO, ISS_RETENCOES e VIGENCIA.
+- Globais: TERCEIROS_CFOP_INTERNO, ISS_RETENCOES, VIGENCIA e PONTO_DO_LOTE.
+
+PONTO_DO_LOTE (24/12/2026) sai só de itens de emissão própria, uma pendência por ponto de `PONTOS_DO_LOTE`; na COFINS da importação, uma por NCM. Não muda célula nem linha: leva ao Fiscal o que se repetiu nos mapas do primeiro projeto.
 
 ## 8. Gravação do .xlsx, passo a passo
 

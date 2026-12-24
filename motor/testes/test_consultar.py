@@ -506,8 +506,8 @@ class Fiscal(ComExecucao):
         return codigo, saida, erro, texto
 
     def test_tabela_cobre_os_tipos(self):
-        self.assertEqual(len(consultar.TIPOS_DE_PENDENCIA), 18)
-        self.assertEqual(len(set(consultar.TIPOS_DE_PENDENCIA)), 18)
+        self.assertEqual(len(consultar.TIPOS_DE_PENDENCIA), 19)
+        self.assertEqual(len(set(consultar.TIPOS_DE_PENDENCIA)), 19)
         self.assertEqual(set(self.perguntas["tipos"]), set(consultar.TIPOS_DE_PENDENCIA))
         self.assertEqual(self.perguntas["versao"], 1)
         for tipo, entrada in self.perguntas["tipos"].items():
@@ -519,7 +519,7 @@ class Fiscal(ComExecucao):
             self.assertEqual(set(entrada), {"titulo", "pergunta"}, coluna)
             for campo, texto in entrada.items():
                 self.assertTrue(texto.strip(), (coluna, campo))
-        # só os tipos que o gerador usa: os da fixture estão todos entre os 18
+        # só os tipos que o gerador usa: os da fixture estão todos entre os 19
         self.assertLessEqual({p["tipo"] for p in self.geracao["pendencias"]}, set(consultar.TIPOS_DE_PENDENCIA))
 
     def test_tipos_batem_com_a_especificacao(self):
@@ -528,7 +528,7 @@ class Fiscal(ComExecucao):
         inicio = linhas.index("**Tipos de pendência**")
         trecho = " ".join(l for l in linhas[inicio + 1:inicio + 5])
         da_especificacao = re.findall(r"\b[A-Z]{2,}(?:_[A-Z]+)*\b", trecho)
-        self.assertEqual(len(da_especificacao), 18)
+        self.assertEqual(len(da_especificacao), 19)
         self.assertEqual(list(consultar.TIPOS_DE_PENDENCIA), da_especificacao)
 
     def test_tabela_cobre_as_colunas_do_gerador(self):

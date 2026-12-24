@@ -9,6 +9,9 @@ Como sair das linhas de `regras-*.json` e dos grupos de `referencias-*.json` par
 - Só as linhas com `"vermelha": false`. Em vermelho já foi validado pelo cliente.
 - Agrupe as linhas da mesma filial que têm o mesmo CFOP, o mesmo perfil de origem/destino, de participante e de produto: são os vários tributos de uma regra. **Um grupo, um cenário.** O resultado esperado lista os tributos do grupo.
 - Quando o mesmo CFOP aparece com perfis diferentes (contribuinte e não contribuinte, ZFM, NCM com ST), cada perfil é um cenário: o título diz a diferença ("6910 - Bonificação interestadual para não contribuinte (DIFAL)").
+- **O CST que vale é o mais recente.** Quando a mesma operação (participante, produto e CFOP) aparece com CST diferente ao longo do tempo, o cenário usa o mais recente, e o anterior vai para Observações como ponto a validar, não vira outro cenário. `referencias` marca isso em `cst_superados`; com `convivem` verdadeiro, os dois períodos se cruzam e não houve troca limpa: leve ao Fiscal. `[informado]`
+- **Duas alíquotas para a mesma chave.** A regra por NCM aceita uma só por NCM, UF de origem, UF de destino e origem da mercadoria. `[informado]` Cenário de NCM com a pendência `CONFLITO_ALIQUOTA_NCM` (ou em `conflito_na_planilha` do `conferir-ncm`) leva em Observações as duas alíquotas e os produtos de cada lado.
+- **Todo tributo esperado precisa de regra.** Se a planilha não tem a linha de um tributo que a NF de referência traz, diga em Observações "falta a regra de X". Importação (CFOP `3xxx`): liste os tributos aduaneiros (II, IPI, PIS, COFINS e ICMS da importação) como pré-requisito. No primeiro projeto as importações foram reprovadas por falta deles. `[observado]`
 - Linha de entrada (E/S = ENTRADA) e linha que só se confere na nota (cancelamento, complemento) não viram pedido: vão para os cenários do cliente (seção 4).
 
 ## 2. Quem testa
@@ -22,7 +25,7 @@ Como sair das linhas de `regras-*.json` e dos grupos de `referencias-*.json` par
 | Faturamento e transmissão dos pedidos aprovados | cliente | Um cenário por empresa. |
 | Cancelamento e inutilização, apuração, EFD, financeiro e contábil | cliente | Um cenário por empresa para cada assunto. |
 
-Abra também, por empresa, um cenário **"Cadastros pré-requisito dos testes"** da consultoria: filial, códigos de operação provisórios da planilha de mapeamento, perfis de UF, produto e participante do Configurador, NCM e origem dos produtos, contribuinte e indIEDest dos clientes.
+Abra também, por empresa, um cenário **"Cadastros pré-requisito dos testes"** da consultoria: filial, códigos de operação provisórios da planilha de mapeamento, perfis de UF, produto e participante do Configurador, NCM e origem dos produtos, contribuinte (`A1_CONTRIB`) e indIEDest dos clientes, filiais de transferência cadastradas como cliente e fornecedor, regra por NCM igual à planilha, e **status e vigência das regras**. Escreva nesse cenário o que fazer em cada caso: regra em teste só calcula no Simulador; o pedido só usa regra aprovada e vigente, e a aprovação não tem volta. `[FAQ]`
 
 ## 3. NF-e de referência
 
@@ -46,13 +49,15 @@ Sem grupo que sirva, o cenário fica sem chave e leva em Observações "Sem NF n
 Tipo do pedido: N (normal)
 Cliente: 00.000.000/0001-91 (SP, contribuinte)
 Produto: 000000 (NCM 95030099, origem 1)
-Operação: 6949 (condição da regra, se houver)
+Operação: 6949 (tipo de operação, quando a regra é restrita por ele)
 Quantidade 1, preço de tabela. Salvar sem liberar nem faturar.
 ```
 
+Todo cenário traz tipo do pedido, cliente ou fornecedor, produto, TES e preço, do ERP ou pelo perfil: sem isso ele fica sem validação. `[observado]` Destinatário fornecedor num pedido de venda é tipo D ou B, nunca N. `[informado]` Quando a regra é restrita por tipo de operação, o pedido tem de informá-lo. `[confirmado]`
+
 No pedido tipo D, diga "informando a NF de entrada de origem" e use "Fornecedor:" no lugar de "Cliente:". Pessoa física: "Cliente: pessoa física (RS, não contribuinte)". Nos cenários do cliente, descreva o documento ("Documento de entrada com formulário próprio, referenciando a NF de venda").
 
-**Resultado esperado (coluna F):** uma linha por tributo, `<TRIBUTO> CST <cst>: <alíquota>`, com "sem valor" quando a regra não destaca valor, DIFAL e FECP quando a regra tiver. Venda ZFM: diga a isenção e o IPI 55.
+**Resultado esperado (coluna F):** uma linha por tributo, `<TRIBUTO> CST <cst>: <alíquota>`, DIFAL e FECP quando a regra tiver. Liste **todos** os tributos da regra, inclusive os de alíquota zero e de CST sem débito (41, 53, 99, 08, 49), com "sem valor": linha que não aparece na Planilha Financeira reprova o teste. `[informado]` Comece a linha pelo nome do tributo, que é por ele que o `registros` confere se há regra. Termine com "Cada tributo aparece uma vez: uma linha por tributo." Duas linhas do mesmo tributo reprovam, e a observação leva os códigos das duas regras. `[observado]` Venda ZFM: diga a isenção e o IPI 55.
 
 **Observações (coluna N):** o que muda a execução: "Pedido sem duplicata (bonificação/brinde).", "Cliente precisa ter inscrição SUFRAMA cadastrada.", "Regra com ponto a validar com o Fiscal: confirmar antes de aprovar.", o vínculo entre venda à ordem e remessa por conta e ordem, a filial cadastrada como cliente numa transferência.
 

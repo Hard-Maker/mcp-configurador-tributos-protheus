@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-21
+revisao: 2026-12-24
 fontes: []
 tags: [projeto, perguntas]
 ---
@@ -41,6 +41,24 @@ Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira
 | E8 | Na rota de comparação do simulador, pontos de entrada do reprocessamento continuam executando. Há customização nesses pontos no ambiente do cliente? | [[simulador-rotas-rest]] |
 | E7 | Diferimento de 100% e parcela reduzida: o que vai para cada coluna do livro? | [[escrituracao-diferimento-e-parcela-reduzida]] |
 
+## Vindas dos testes do primeiro projeto
+
+Sem resposta registrada. Não usar como regra.
+
+| # | Pergunta | Situação em 24/12/2026 |
+| --- | --- | --- |
+| T1 | O cadastro é recusado com "já existe a regra", e a regra não é achada. Onde ela está? | Sem resposta. |
+| T2 | O mesmo CST com operação diferente pede outro cadastro? | Respondido por ligação, não registrado. |
+| T3 | Parte dos tributos veio da TES e IBS e CBS vieram do Configurador, no mesmo pedido. Por quê? | Causa não registrada. Muitas regras estavam em teste na véspera; a relação não foi confirmada `[hipótese]`. |
+| T4 | IBS e CBS ausentes, com os demais certos. | Causa não registrada. |
+| T5 | Escrituração de IPI na entrada e COFINS de entrada. | Sem desfecho. |
+| T6 | Excluir o IPI da base de IBS e CBS. | Pedido de cliente, com chamado na TOTVS. |
+| T7 | Incluir IBS e CBS na base do ICMS e zerar o IPI a partir de 2027. | Pedidos de cliente, em validação. Não é regra legal afirmada aqui. |
+| T8 | DIFAL: ponto a confirmar com a contabilidade do cliente. | Em aberto. |
+| T9 | Existe parâmetro que corrige vários cadastros de uma vez? | Sem resposta. |
+| T10 | O cliente consegue testar e ajustar sozinho? | Pediu capacitação; prever material de apoio. |
+| T11 | Qual é a fórmula de base "valor aduaneiro (DUIMP)" para os tributos da importação? | Não localizada entre as fórmulas. |
+
 ## Sobre o método
 
 | # | Pergunta | Onde |
@@ -53,3 +71,4 @@ Dúvidas que travam alguma decisão. Cada uma tem dono; sai da lista quando vira
 ## Fontes
 
 - Pendências levantadas nas sessões de 17, 18, 19 e 21/12/2026.
+- `docs/especificacoes/2026-12-24-regras-aprendidas-nos-testes.md`, seções 1 e 5 (T1 a T11).

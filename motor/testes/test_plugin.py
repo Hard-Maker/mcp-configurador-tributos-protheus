@@ -330,6 +330,14 @@ class TestSkillCenarios(unittest.TestCase):
         self.assertLess(texto.index("**Premissas.**"), texto.index("**Gravar e enviar.**"))
         self.assertIn("opcional", ler_texto(SKILL).split("Por último, pergunte")[1].split("\n")[0])
 
+    def test_diagnostico_com_confianca_em_cada_linha(self):
+        texto = ler_texto(os.path.join(REFERENCIA_CENARIOS, "diagnostico.md"))
+        linhas = [l for l in texto.split("\n") if l.startswith("| ")][2:]
+        self.assertGreaterEqual(len(linhas), 8)
+        for linha in linhas:
+            self.assertRegex(linha, r"`\[(confirmado|informado|observado|FAQ|TDN|código)\]` \|$")
+        self.assertNotIn("[hipótese]", texto)
+
     def test_perguntas_do_fluxo(self):
         fluxo = ler_texto(SKILL_CENARIOS).split("## Fluxo")[1]
         for termo in ("Onde gerar", "Google Drive", "SharePoint", "onde estão os XMLs", "onde estão as planilhas de regras",

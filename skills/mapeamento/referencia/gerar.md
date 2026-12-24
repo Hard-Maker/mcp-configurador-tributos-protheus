@@ -17,6 +17,8 @@ E dos dois opcionais:
 - **Código da filial no ERP** (por exemplo `0101`): preenche a coluna FILIAL. Sem ele, a coluna fica em branco e vira pendência de cadastro.
 - **Rótulo** da pasta de execução, se o analista quiser um.
 
+Ao pedir o lote, diga o que ele precisa ter para cobrir as entradas: as **notas de compra dos fornecedores** e os **CT-e**. Sem eles as entradas não são mapeadas, e isso só aparece nos testes. `[observado]` Não segura o fluxo: se não vierem, diga na entrega.
+
 Faltando lote, CNPJ ou nome do cliente, não rode nada: devolva numa mensagem só a lista do que falta (com o limite do nome) e pare. Faltando só os opcionais, siga e diga na entrega o que ficou sem eles.
 
 ## 2. Filtrar e ler o lote
@@ -59,7 +61,7 @@ grep -o '"motivo": "[^"]*"' "<exec>/inventario.json" | sort | uniq -c | sort -rn
 Mostre ao analista, em poucas linhas:
 
 - **Filtro:** entradas do lote original, quantas ficaram (`arquivos.mantidos`), a filial como emitente e como destinatária (`mantidos_por_papel`), e o que saiu por decisão: `OUTRO_CNPJ` (notas de outra filial ou de outros CNPJs, com os emitentes de `cnpjs_fora`), `EVENTO_SEM_NOTA` e `NAO_LIDO` (pastas, arquivos que não são XML, vazios, malformados, NFS-e). Diga que o lote original não foi alterado.
-- **Arquivos:** documentos incluídos pelo `extrair.py`, e os que ficaram de fora por motivo (cancelados, repetidos, homologação...). Período (`periodo`).
+- **Arquivos:** documentos incluídos pelo `extrair.py`, e os que ficaram de fora por motivo (cancelados, repetidos, homologação...). Diga quantas canceladas havia na pasta. Período (`periodo`).
 - **Filial:** CNPJ, documentos por grupo (`por_grupo`): `PROPRIA_SAIDA` e `NFCE_SAIDA` (saídas da filial), `PROPRIA_ENTRADA` (entradas emitidas pela filial), `TERCEIROS` e `NFCE_TERCEIROS` (notas de fornecedor, inclusive transferência recebida de outra filial).
 - **Notas de compra** (`TERCEIROS`, `NFCE_TERCEIROS`): entram no mapa e em `geracao/candidatos_terceiros.json`, mas não geram linhas de ENTRADA. Vira a pendência `TERCEIROS_CFOP_INTERNO`.
 - **CT-e** (`cte.documentos`): só no inventário e no mapa, em `mapa/mapa-cte.tsv`.

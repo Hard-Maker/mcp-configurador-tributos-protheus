@@ -92,6 +92,7 @@ Identificação e documento:
 | `data` | Os dez primeiros caracteres de `dhEmi` (AAAA-MM-DD), no fuso informado na nota. |
 | `grupo`, `sentido`, `uf_origem`, `uf_destino`, `percurso_divergente`, `filial_nos_dois_polos`, `revisar` | Visão da filial. Os dois últimos só aparecem quando se aplicam; `revisar` traz o motivo. |
 | `uf_entrega`, `uf_retirada` | `entrega/UF` e `retirada/UF`. |
+| `cita_suspensao_icms` | `true` quando `infAdic/infCpl` ou `infAdic/infAdFisco` cita suspensão e ICMS na mesma frase; ausente nos demais. O texto não é copiado, porque pode ter dado pessoal. |
 | `nDup` | Quantidade de `cobr/dup` do documento (inteiro; 0 sem o grupo). |
 | `tPag` | Lista ordenada e sem repetição dos códigos `pag/detPag/tPag` (lista vazia sem o grupo). |
 

@@ -30,10 +30,22 @@ LIMITE_CANDIDATOS = 10
 _CNPJ = re.compile(r"[0-9A-Z]{12}[0-9]{2}")
 _CPF_NO_TEXTO = re.compile(r"(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)")
 _MARCADOR = re.compile(r"<[A-Z_]+>")
-_TABELA = re.compile(r"\b([SD][A-Z0-9]{2})010\b")
+_TABELA = re.compile(r"\b([A-Z][A-Z0-9]{2})010\b")
 _TITULO_CONSULTA = re.compile(r"^-- (Q\d\d)_(\w+)", re.M)
 _ARQUIVO_CSV = re.compile(r"^(Q\d\d)_.*\.csv$", re.I)
 _CST_ESPERADO = re.compile(r"^\s*(ICMS|IPI|PIS|COFINS)\s+CST\s+(\d{2,3})\b", re.M | re.I)
+
+# Tributos citados no começo de cada linha do resultado esperado, com os códigos da lista de tributos da planilha.
+# O cliente pode ter outro código no cadastro: a falta de regra sai com esse aviso. [inferência]
+TRIBUTOS_ESPERADOS = (
+    ("ICMS-ST", r"ICMS[- ]?ST", ("ICMSST",)), ("ICMS", r"ICMS", ("ICMS", "ICMS SIMP.NAC")), ("IPI", r"IPI", ("IPI",)),
+    ("PIS", r"PIS", ("PIS",)), ("COFINS", r"COFINS", ("COF", "COFINS")), ("DIFAL", r"DIFAL", ("DIFAL",)),
+    ("FCP", r"FCPCMP|FECPIC|FCPST|FECP|FCP", ("FCPCMP", "FECPIC", "FCPST")), ("CBS", r"CBS", ("CBSFED",)),
+    ("IBS", r"IBS", ("IBSEST", "IBSMUN")), ("II", r"II", ("II",)),
+)
+_UM_TRIBUTO = "(?:%s)" % "|".join(padrao for _, padrao, _ in TRIBUTOS_ESPERADOS)
+_TRIBUTOS_DA_LINHA = re.compile(r"^\W*(%s\b(?:\s*(?:/|,|\be\b)\s*%s\b)*)(.*)$" % (_UM_TRIBUTO, _UM_TRIBUTO), re.M | re.I)
+_SEM_REGRA_ESPERADA = re.compile(r"NAO SE APLICA|NAO INCIDE|NAO DEVE APARECER|NAO APARECE|SEM REGRA")
 
 # O que cada consulta preenche, para dizer o que falta quando o CSV não veio.
 PREENCHE = {
@@ -43,8 +55,9 @@ PREENCHE = {
     "Q09": "descrição da condição de pagamento", "Q10": "NF de origem dos pedidos tipo D", "Q12": "TES de entrada",
     "Q13": "NF de origem das devoluções de venda e transferências",
     "Q14": "entrada de referência, TES usada na entrada e fornecedor do exterior",
+    "Q17": "status, vigência e falta de regra", "Q18": "ligação das regras com o CFOP do cenário",
 }
-OPCIONAIS = ("Q11", "Q15")
+OPCIONAIS = ("Q11", "Q15", "Q16")       # a Q16 é lida pelo conferir-ncm
 
 # Colunas que a leitura usa em cada CSV. A consulta pode trazer outras.
 COLUNAS = {
@@ -62,6 +75,9 @@ COLUNAS = {
     "Q13": "D2_FILIAL D2_DOC D2_SERIE D2_ITEM D2_EMISSAO D2_CLIENTE D2_LOJA A1_CGC D2_COD D2_QUANT D2_QTDEDEV D2_PRCVEN D2_TES D2_CF",
     "Q14": "D1_FILIAL D1_DOC D1_SERIE D1_ITEM D1_DTDIGIT D1_FORNECE D1_LOJA A2_NOME A2_EST A2_CGC D1_COD D1_QUANT D1_VUNIT D1_TES D1_CF",
     "Q15": "B1_COD B1_DESC B1_POSIPI B1_ORIGEM B1_MSBLQL",
+    "Q16": "CIU_FILIAL CIU_TRIB CIU_NCM CIU_UFORI CIU_UFDEST CIU_ORIGEM CIU_ALIQTR CIU_VIGINI CIU_VIGFIM",
+    "Q17": "F2B_FILIAL F2B_REGRA F2B_TRIB F2B_STATUS F2B_VIGINI F2B_VIGFIM F2B_PERFOP F2B_PERFPR F2B_PEROD F2B_PERFPA",
+    "Q18": "F23_FILIAL F23_CODIGO F23_CFOP",
 }
 COLUNAS["Q12"] = COLUNAS["Q07"]
 COLUNAS = {codigo: texto.split() for codigo, texto in COLUNAS.items()}
@@ -122,6 +138,34 @@ def conferir_referencia(bruta, onde):
     return ref
 
 
+def conferir_data(texto):
+    """AAAAMMDD de uma data AAAA-MM-DD, ou None."""
+    if texto is None:
+        return None
+    if not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])", texto):
+        raise ErroEntrada("--data precisa ser AAAA-MM-DD: %s" % texto)
+    return texto.replace("-", "")
+
+
+def vigente(inicio, fim, data):
+    """Data vazia não limita. As datas vêm como AAAAMMDD ou AAAA-MM-DD."""
+    inicio, fim = (re.sub(r"\D", "", v or "")[:8] for v in (inicio, fim))
+    return (not inicio or inicio <= data) and (not fim or data <= fim)
+
+
+def tributos_esperados(resultado):
+    """Os tributos que abrem as linhas do resultado esperado, na ordem, sem os que o texto diz que não se aplicam."""
+    achados = []
+    for grupo, resto in _TRIBUTOS_DA_LINHA.findall(resultado):
+        if _SEM_REGRA_ESPERADA.search(comum.chave_texto(resto)):
+            continue
+        for citado in re.findall(_UM_TRIBUTO, grupo, re.I):
+            nome = next(n for n, padrao, _ in TRIBUTOS_ESPERADOS if re.fullmatch(padrao, citado, re.I))
+            if nome not in achados:
+                achados.append(nome)
+    return achados
+
+
 def _perfil(ref, cfops):
     """Do que o cenário precisa no ERP, pelo tipo do pedido, pelo CFOP e pelo participante."""
     descricao = comum.chave_texto(cfops.get(ref["cfop"], ""))
@@ -166,7 +210,7 @@ def _pares_sql(pares, coluna_a, coluna_b):
                              for a, b in sorted(pares))
 
 
-def planejar(projeto, alternativas=()):
+def planejar(projeto, alternativas=(), ncms=()):
     """({consulta: {marcador: texto}}, {consulta: motivo}) das consultas que entram e das omitidas."""
     itens = _com_referencia(projeto)
     if not itens:
@@ -200,6 +244,7 @@ def planejar(projeto, alternativas=()):
             pares_saida.add((ref["filial_cnpj"], produto))
         if p["transferencia"] or (p["participante"] == "fornecedor" and (p["entrada"] or documento == ESTRANGEIRO)):
             produtos_entrada.add(produto)
+    ncms = set(ncms) | {ref["ncm"] for _, ref, _ in itens if "ncm" in ref}
     pares_ncm = set()
     for codigo in alternativas:
         achados = {(ref["ncm"], ref["origem"]) for _, ref, _ in itens
@@ -238,6 +283,9 @@ def planejar(projeto, alternativas=()):
             PRODUTOS=_lista_sql(produtos_entrada))
     incluir("Q15", pares_ncm, "só entra quando pedirem outro produto (--alternativas)",
             PARES_NCM_ORIGEM=_pares_sql(pares_ncm, "B1_POSIPI", "B1_ORIGEM"))
+    incluir("Q16", ncms, "nenhuma NCM nos cenários", NCMS=_lista_sql(ncms))
+    incluir("Q17", True, "")
+    incluir("Q18", True, "")
     return entram, omitidas
 
 
@@ -253,11 +301,11 @@ def ler_modelo_sql(caminho=SQL_PADRAO):
     return blocos
 
 
-def montar_sql(projeto, sufixo="010", pasta_csv=None, alternativas=()):
+def montar_sql(projeto, sufixo="010", pasta_csv=None, alternativas=(), ncms=()):
     """Texto do .sql e o resumo do que entrou e do que ficou de fora."""
     if not re.fullmatch(r"[0-9A-Z]{3}", sufixo):
         raise ErroEntrada("--sufixo precisa ter 3 letras ou números, como 010 (empresa 01): %s" % sufixo)
-    entram, omitidas = planejar(projeto, alternativas)
+    entram, omitidas = planejar(projeto, alternativas, ncms)
     blocos = ler_modelo_sql()
     if set(blocos) != set(entram) | set(omitidas):
         raise ErroEntrada("o modelo de consultas não tem as consultas esperadas: %s" % SQL_PADRAO)
@@ -448,11 +496,13 @@ def _saldo(r, quantidade, devolvida):
 # ---------------------------------------------------------------------------
 
 class _Cenario:
-    """Monta o bloco de um cenário. linhas e atencao vão para a planilha; escolhas, só para o JSON."""
+    """Monta o bloco de um cenário. linhas, bloqueio e atencao vão para a planilha; escolhas e nao_conferido, só para o JSON."""
 
-    def __init__(self, cenario, ref, perfil, exportacao):
-        self.c, self.ref, self.p, self.exp = cenario, ref, perfil, exportacao
-        self.linhas, self.atencao, self.escolhas = [], [], {}
+    def __init__(self, cenario, ref, perfil, exportacao, data=None):
+        self.c, self.ref, self.p, self.exp, self.data = cenario, ref, perfil, exportacao, data
+        self.linhas, self.bloqueio, self.atencao, self.nao_conferido, self.escolhas = [], [], [], [], {}
+        self.tributos = tributos_esperados(cenario["resultado_esperado"])
+        self.difal = "DIFAL" in self.tributos or "FCP" in self.tributos
         self.filial = self.empresa = None
         self.cliente = self.produto = self.tes = self.origem = None
         self.csvs = {}
@@ -469,6 +519,7 @@ class _Cenario:
         if not self.csvs:
             self.atencao.append("Nenhum CSV da empresa %s: rode as consultas com o sufixo dela."
                                 % (self.empresa or "desta filial (a Q00 não trouxe o código)"))
+            self.nao_conferido.append("cadastros e regras")
             return self
         # Entre os lançamentos do produto, só os da filial do cenário (Q13 e Q14), do mais novo para o mais antigo.
         self.origem = self._nf_de_origem()
@@ -483,6 +534,7 @@ class _Cenario:
             self._condicao()
         self._linha_de_origem()
         self._cst_da_nota()
+        self._regras()
         return self
 
     # ---- filial
@@ -509,9 +561,25 @@ class _Cenario:
         def ordem(r):
             financeiro = re.search(r"FINANC|BRINDE", comum.chave_texto(r[prefixo + "_NOME"]))
             completos = sum(1 for c in ("_TABELA", "_COND", "_GRPTRIB") if r.get(prefixo + c))
-            return (_bloqueado(r, prefixo + "_MSBLQL"), _cadastro(r, prefixo) != codigo_da_nota, bool(financeiro),
+            return (_bloqueado(r, prefixo + "_MSBLQL"), self._contribuinte_errado(r), _cadastro(r, prefixo) != codigo_da_nota, bool(financeiro),
                     -completos, _cadastro(r, prefixo))
         return sorted(registros, key=ordem)
+
+    def _contribuinte_errado(self, r):
+        """Só para DIFAL e FCP: 0 com A1_CONTRIB coerente com a NF, 1 com outro valor, 2 vazio."""
+        if not self.difal or "A1_CONTRIB" not in r:
+            return 0
+        if not r["A1_CONTRIB"]:
+            return 2
+        coerente = {"1": "1", "9": "2"}.get(self.ref.get("indIEDest"))
+        return int(coerente is not None and r["A1_CONTRIB"] != coerente)
+
+    def _sem_cadastro(self, papel, consulta):
+        """O CNPJ não está no cadastro. Na transferência, sem a filial cadastrada não há documento."""
+        if self.p["transferencia"] and self.veio(consulta):
+            self.bloqueio.append("Filial da transferência sem cadastro de %s: não dá para incluir o documento (%s)." % (papel, consulta))
+        else:
+            self.atencao.append("%s: o CNPJ da NF de referência não veio na %s." % (papel.capitalize(), consulta))
 
     def _cliente(self):
         documento, uf = self.ref.get("documento"), self.ref.get("uf")
@@ -521,6 +589,7 @@ class _Cenario:
             if not achados:
                 self.atencao.append("Cliente: nenhum cadastro da UF %s na %s." % (uf or "(não informada)", consulta))
                 return
+            achados.sort(key=self._contribuinte_errado)
             self.cliente, outros = achados[0], achados[1:3]
             nome = PESSOA_FISICA if consulta == "Q02" else _nome(self.cliente["A1_NOME"])
             if outros:
@@ -531,7 +600,7 @@ class _Cenario:
         else:
             achados = [r for r in self.q("Q01") if _cnpj(r["A1_CGC"]) == documento and _na_filial(r["A1_FILIAL"], self.filial)]
             if not achados:
-                self.atencao.append("Cliente: o CNPJ da NF de referência não veio na Q01.")
+                self._sem_cadastro("cliente", "Q01")
                 return
             notas = self._ultimo("Q13", "A1_CGC", documento, "D2_COD", "D2_FILIAL", "D2_EMISSAO")
             da_nota = self.origem or (notas[0] if notas else None)
@@ -547,8 +616,10 @@ class _Cenario:
         self.linhas.append("Cliente: %s %s (%s), %s" % (_cadastro(r, "A1"), nome, _local(r["A1_MUN"], r["A1_EST"]), contribuinte))
         self.escolhas["cliente"] = _cadastro(r, "A1")
         if _bloqueado(r, "A1_MSBLQL"):
-            self.atencao.append("Cliente bloqueado (A1_MSBLQL = 1), sem outro cadastro liberado com o mesmo CNPJ na exportação.")
-        if not r["A1_CONTRIB"]:
+            self.bloqueio.append("Cliente bloqueado (A1_MSBLQL = 1), sem outro cadastro liberado com o mesmo CNPJ na exportação.")
+        if not r["A1_CONTRIB"] and self.difal:
+            self.bloqueio.append("Cliente sem A1_CONTRIB: DIFAL e FCP podem não aparecer. Preencher no cadastro ou usar outro cliente.")
+        elif not r["A1_CONTRIB"]:
             self.atencao.append("Cliente sem A1_CONTRIB: o Configurador decide pelo cadastro. Conferir antes do pedido.")
         elif (self.ref.get("indIEDest"), r["A1_CONTRIB"]) in (("1", "2"), ("9", "1")):
             self.atencao.append("Contribuinte do cadastro (A1_CONTRIB = %s) diferente da NF de referência (indIEDest = %s)."
@@ -569,7 +640,7 @@ class _Cenario:
         else:
             achados = [r for r in self.q("Q04") if _cnpj(r["A2_CGC"]) == documento and _na_filial(r["A2_FILIAL"], self.filial)]
             if not achados:
-                self.atencao.append("Fornecedor: o CNPJ da NF de referência não veio na Q04.")
+                self._sem_cadastro("fornecedor", "Q04")
                 return
             notas = [self.origem] if self.origem and "D1_FORNECE" in self.origem else \
                 self._ultimo("Q14", "A2_CGC", documento, "D1_COD", "D1_FILIAL", "D1_DTDIGIT")
@@ -579,7 +650,7 @@ class _Cenario:
             codigo, local = _cadastro(r, "A2"), _local(r["A2_MUN"], r["A2_EST"])
             nome = PESSOA_FISICA if r["A2_TIPO"] == "F" else _nome(r["A2_NOME"])
             if _bloqueado(r, "A2_MSBLQL"):
-                self.atencao.append("Fornecedor bloqueado (A2_MSBLQL = 1), sem outro cadastro liberado com o mesmo CNPJ na exportação.")
+                self.bloqueio.append("Fornecedor bloqueado (A2_MSBLQL = 1), sem outro cadastro liberado com o mesmo CNPJ na exportação.")
             if achados[1:]:
                 self.atencao.append("O mesmo CNPJ também está em: %s." % ", ".join(
                     _cadastro(o, "A2") + (" (bloqueado)" if _bloqueado(o, "A2_MSBLQL") else "") for o in achados[1:]))
@@ -614,7 +685,7 @@ class _Cenario:
             outros = [o for o in self.q("Q15") + self.q("Q05") if o["B1_COD"] != codigo and o["B1_MSBLQL"] != "1"
                       and (o["B1_POSIPI"], o["B1_ORIGEM"]) == (r["B1_POSIPI"], r["B1_ORIGEM"])]
             codigos = sorted({o["B1_COD"] for o in outros})[:3]
-            self.atencao.append("Produto bloqueado (B1_MSBLQL = 1): desbloquear para o teste ou usar outro de mesmo NCM e origem%s."
+            self.bloqueio.append("Produto bloqueado (B1_MSBLQL = 1): desbloquear para o teste ou usar outro de mesmo NCM e origem%s."
                                 % (", como %s" % ", ".join(codigos) if codigos else " (a Q15 procura)"))
         importacao = self.p["entrada"] and not self.p["devolucao"] and (
             self.ref["cfop"][0] == "3" or self.ref.get("documento") == ESTRANGEIRO)
@@ -699,9 +770,9 @@ class _Cenario:
         if bate(r) and codigo in usadas:
             criterio, sugestao = usadas[codigo], ""
         elif bate(r) and codigo == padrao:
-            criterio, sugestao = "TES de saída padrão do produto (B1_TS)", ""
+            criterio, sugestao = "TES de saída padrão do produto (B1_TS)", "" if self.veio("Q08") else "; TES sugerida, confirmar"
         else:
-            criterio, sugestao = "atributos e natureza da operação", "; sugestão pelos atributos, confirmar"
+            criterio, sugestao = "atributos e natureza da operação", "; TES sugerida, confirmar"
         troca = ""
         if self.ref["cfop"] != r["F4_CF"] and self.ref["cfop"][0] in ("567" if self.p["pedido"] else "123"):
             troca = "; o documento troca o CFOP para %s pela UF" % self.ref["cfop"]
@@ -712,7 +783,7 @@ class _Cenario:
             self.atencao.append("CST da TES (%s) diferente do esperado (%s): o CST esperado deve vir do Configurador."
                                 % (r["F4_SITTRIB"] or "vazio", esperado))
         if _bloqueado(r, "F4_MSBLQL"):
-            self.atencao.append("TES bloqueada (F4_MSBLQL = 1), sem outra liberada com o mesmo CFOP.")
+            self.bloqueio.append("TES bloqueada (F4_MSBLQL = 1), sem outra liberada com o mesmo CFOP.")
         self.escolhas["tes"] = {
             "escolhida": codigo, "criterio": criterio, "cst_esperado": esperado, "total_candidatas": len(candidatas),
             "candidatas": [{"codigo": o["F4_CODIGO"], "texto": o["F4_TEXTO"], "cfop": o["F4_CF"], "cst": o["F4_SITTRIB"],
@@ -814,14 +885,64 @@ class _Cenario:
             if previsto != da_nota:
                 self.atencao.append("CST de %s da NF de referência (%s) diferente do previsto na regra (%s)." % (tributo, da_nota, previsto))
 
+    # ---- regras do Configurador
+
+    def _regras(self):
+        """Há regra aprovada e vigente de cada tributo esperado para o CFOP? Os outros três perfis não são abertos aqui."""
+        cfop = self.ref["cfop"]
+        if cfop[0] == "3":
+            self.atencao.append("Importação: conferir antes do teste se há regra dos tributos aduaneiros (II, IPI, PIS, COFINS e ICMS da importação).")
+        if not (self.veio("Q17") and self.veio("Q18")):
+            self.nao_conferido.append("regras do Configurador (faltam a Q17 ou a Q18)")
+            return
+        if self.p["entrada"] and cfop[0] in "567":
+            self.nao_conferido.append("regras do Configurador (o CFOP de entrada não está no XML)")
+            return
+        if not self.tributos:
+            self.nao_conferido.append("regras do Configurador (o resultado esperado não abre as linhas com o nome do tributo)")
+            return
+        if self.data is None:
+            self.nao_conferido.append("vigência das regras (rode com --data)")
+        perfis = {r["F23_CODIGO"] for r in self.q("Q18") if r["F23_CFOP"] == cfop and _na_filial(r["F23_FILIAL"], self.filial)}
+        codigos = {nome: valores for nome, _, valores in TRIBUTOS_ESPERADOS}
+        lista = lambda regras: ", ".join(sorted(r["F2B_REGRA"] for r in regras))
+        self.escolhas["regras"] = {}
+        for nome in self.tributos:
+            do_tributo = [r for r in self.q("Q17") if r["F2B_TRIB"].upper() in codigos[nome] and _na_filial(r["F2B_FILIAL"], self.filial)]
+            achadas = [r for r in do_tributo if r["F2B_PERFOP"] in perfis]
+            self.escolhas["regras"][nome] = [
+                {"regra": r["F2B_REGRA"], "em_teste": r["F2B_STATUS"] == "1", "vigencia": [r["F2B_VIGINI"], r["F2B_VIGFIM"]]}
+                for r in achadas[:LIMITE_CANDIDATOS]]
+            if not achadas:
+                self.bloqueio.append("Falta a regra de %s para o CFOP %s%s." % (
+                    nome, cfop, "" if do_tributo else " (nenhuma regra com o código %s: conferir se o cadastro usa outro)" % " ou ".join(codigos[nome])))
+                continue
+            vigentes = achadas if self.data is None else [r for r in achadas if vigente(r["F2B_VIGINI"], r["F2B_VIGFIM"], self.data)]
+            if not vigentes:
+                self.bloqueio.append("Regra de %s fora da vigência em %s: %s." % (nome, _data(self.data), lista(achadas)))
+                continue
+            aprovadas = [r for r in vigentes if r["F2B_STATUS"] != "1"]
+            if not aprovadas:
+                self.bloqueio.append("Regra de %s em teste (%s): só calcula no Simulador; no pedido o tributo vem da TES." % (nome, lista(vigentes)))
+                continue
+            iguais = {}
+            for r in aprovadas:
+                iguais.setdefault((r["F2B_TRIB"], r["F2B_PERFPR"], r["F2B_PEROD"], r["F2B_PERFPA"]), []).append(r)
+            for repetidas in iguais.values():
+                if len(repetidas) > 1:
+                    self.atencao.append("%s pode sair em duas linhas: as regras %s valem para o mesmo CFOP e os mesmos perfis."
+                                        % (nome, lista(repetidas)))
+
     def bloco(self):
         linhas = [TITULO_BLOCO] + ["- " + l for l in self.linhas]
+        if self.bloqueio:
+            linhas += ["Bloqueado, resolver antes de testar:"] + ["- " + b for b in self.bloqueio]
         if self.atencao:
             linhas += ["Atenção:"] + ["- " + a for a in self.atencao]
         return "\n".join(linhas)
 
 
-def preencher(dados, projeto, pasta_csv):
+def preencher(dados, projeto, pasta_csv, data=None):
     """Acrescenta o bloco de registros ao como_incluir de cada cenário. dados é o cenarios.json como veio.
 
     projeto é o mesmo arquivo já conferido. Devolve (dados novos, resumo). Os ids em branco continuam em branco,
@@ -845,13 +966,15 @@ def preencher(dados, projeto, pasta_csv):
             resumo["ja_tinham"].append(c["id"])
             continue
         ref, perfil = perfis[c["id"]]
-        montado = _Cenario(c, ref, perfil, exportacao).montar()
+        montado = _Cenario(c, ref, perfil, exportacao, data).montar()
         if misturadas:
             montado.atencao.append("Exportação sem separação por empresa: conferir se estes códigos são das tabelas da empresa %s."
                                    % (montado.empresa or "do cenário"))
         novo["como_incluir"] = c["como_incluir"].rstrip() + "\n\n" + montado.bloco()
-        novo["registros_erp"] = dict(montado.escolhas, atencao=list(montado.atencao))
-        resumo["cenarios"].append({"id": c["id"], "tes": montado.escolhas.get("tes"), "atencao": montado.atencao})
+        novo["bloqueio"] = list(montado.bloqueio)
+        novo["registros_erp"] = dict(montado.escolhas, atencao=list(montado.atencao), nao_conferido=list(montado.nao_conferido))
+        resumo["cenarios"].append({"id": c["id"], "tes": montado.escolhas.get("tes"), "atencao": montado.atencao,
+                                   "bloqueio": montado.bloqueio, "nao_conferido": montado.nao_conferido})
     fontes = exportacao.por_sufixo or {"": exportacao.raiz}
     blocos = ler_modelo_sql()
     resumo["faltam"] = []
@@ -868,3 +991,70 @@ def preencher(dados, projeto, pasta_csv):
                                 "de outra empresa. Separe em subpastas pelo sufixo (010, 020) e rode de novo."
                                 % ", ".join(sorted(empresas)))
     return dict(dados, cenarios=novos), resumo
+
+
+# ---------------------------------------------------------------------------
+# conferir-ncm: a regra por NCM cadastrada contra a aba Regras por NCM
+# ---------------------------------------------------------------------------
+
+CURINGAS = ("", "*", "**")
+
+
+def _ncm(texto):
+    limpo = re.sub(r"\D", "", texto or "")
+    return limpo.zfill(8) if limpo else ""
+
+
+def comparar_ncm(linhas, caminho_csv, data, filial=None):
+    """Compara as linhas da aba (tributo, ncm, uf_origem, uf_destino, origem, aliquota, linha) com a Q16.
+
+    Registro do cadastro com ** nas UFs ou * na origem cobre todas. Vale a vigência na data. Entrada e saída não
+    se distinguem no cadastro, então linhas iguais dos dois sentidos são uma chave só.
+    """
+    registros = _ler_csv(caminho_csv, "Q16")
+    filiais = sorted({r["CIU_FILIAL"] for r in registros if r["CIU_FILIAL"]})
+    if len(filiais) > 1 and not filial:
+        raise ErroEntrada("a Q16 traz mais de uma filial (%s): informe qual com --filial" % ", ".join(filiais))
+    cadastro = [dict(tributo=r["CIU_TRIB"].upper(), ncm=_ncm(r["CIU_NCM"]), uf_origem=r["CIU_UFORI"], uf_destino=r["CIU_UFDEST"],
+                     origem=r["CIU_ORIGEM"], aliquota=_numero(r["CIU_ALIQTR"]), inicio=r["CIU_VIGINI"], fim=r["CIU_VIGFIM"], usado=False)
+                for r in registros if _na_filial(r["CIU_FILIAL"], filial)]
+    vigentes = [r for r in cadastro if vigente(r["inicio"], r["fim"], data)]
+    chaves, sem_aliquota = {}, []
+    for l in linhas:
+        chave = (l["tributo"].upper(), _ncm(l["ncm"]), l["uf_origem"].upper(), l["uf_destino"].upper(), l["origem"])
+        if l["aliquota"] is None:
+            sem_aliquota.append(l["linha"])
+            continue
+        chaves.setdefault(chave, []).append(l)
+    por_ncm = {}
+    for r in vigentes:
+        por_ncm.setdefault((r["tributo"], r["ncm"]), []).append(r)
+    ncms = {r["ncm"] for r in cadastro}
+    texto = lambda valores: sorted({comum.num(v) for v in valores if v is not None}, key=lambda v: comum.dec(v))
+    saida = {"iguais": 0, "falta": [], "diferente": [], "sobra": [], "conflito_na_planilha": [], "conflito_no_cadastro": []}
+    casa = lambda valor, alvo: valor in CURINGAS or alvo in CURINGAS or valor == alvo
+    for chave, repetidas in sorted(chaves.items()):
+        achados = [r for r in por_ncm.get(chave[:2], []) if casa(r["uf_origem"], chave[2])
+                   and casa(r["uf_destino"], chave[3]) and casa(r["origem"], chave[4])]
+        for r in achados:
+            r["usado"] = True
+        planilha, erp = texto(l["aliquota"] for l in repetidas), texto(r["aliquota"] for r in achados)
+        item = dict(zip(("tributo", "ncm", "uf_origem", "uf_destino", "origem"), chave),
+                    linhas=[l["linha"] for l in repetidas], na_planilha=planilha, no_cadastro=erp)
+        if len(planilha) > 1:
+            saida["conflito_na_planilha"].append(item)
+        if not achados:
+            saida["falta"].append(dict(item, ncm_sem_registro=chave[1] not in ncms))
+        elif len(erp) > 1:
+            saida["conflito_no_cadastro"].append(item)
+        elif len(planilha) == 1 and planilha != erp:
+            saida["diferente"].append(item)
+        elif len(planilha) == 1:
+            saida["iguais"] += 1
+    for r in vigentes:
+        if not r["usado"]:
+            saida["sobra"].append({k: comum.num(v) if k == "aliquota" and v is not None else v for k, v in r.items() if k != "usado"})
+    saida["sobra"].sort(key=lambda r: tuple(str(r[k]) for k in ("tributo", "ncm", "uf_origem", "uf_destino", "origem", "aliquota")))
+    na_planilha = {c[0] for c in chaves}
+    return dict(saida, data=data, filial=filial, linhas_sem_aliquota=sem_aliquota, fora_da_vigencia=len(cadastro) - len(vigentes),
+                tributos_sem_cadastro=sorted(na_planilha - {r["tributo"] for r in cadastro}))
