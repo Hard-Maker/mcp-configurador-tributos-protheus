@@ -28,9 +28,11 @@ Abra também, por empresa, um cenário **"Cadastros pré-requisito dos testes"**
 
 Para cada cenário, procure em `referencias-*.json` da filial o grupo com o mesmo CFOP, o mesmo `uf_destino` (ou percurso), o mesmo contribuinte (`indIEDest`: 1 contribuinte, 2 isento, 9 não contribuinte) e, se a regra depende de produto, a mesma origem e NCM. Use a NF mais recente do grupo (`exemplo.chave`). Ela dá:
 
-- o cliente (`exemplo.destinatario.documento`, o CNPJ; pessoa física aparece como "pessoa física": não procure o CPF);
+- a filial (`exemplo.emitente.documento`, nas notas de emissão própria) e o cliente (`exemplo.destinatario.documento`, o CNPJ; pessoa física aparece como "pessoa física": não procure o CPF);
 - o produto (`exemplo.cProd`, NCM e origem);
 - a alíquota real, que vai entre parênteses no resultado esperado: "ICMS CST 00: alíquota da regra por NCM (18% na NF de ref.)".
+
+Leve esses dados também para o campo `referencia` do cenário (`cenarios-json.md`): é dele, e não do texto livre, que saem as consultas e os registros do ERP. Na nota emitida por terceiro (`TERCEIROS`), o fornecedor é o emitente e a filial é o destinatário. A mesma NF pode ter vários produtos: a referência é chave e produto.
 
 Sem grupo que sirva, o cenário fica sem chave e leva em Observações "Sem NF no lote para este caso: teste preventivo." Descreva o perfil do cliente e do produto no lugar dos códigos.
 
@@ -60,11 +62,4 @@ Por empresa; dentro dela, cadastros primeiro, depois os cenários da consultoria
 
 ## 6. Atualizar uma planilha em uso
 
-Depois de publicada, a planilha vira do time: colunas Quem?, datas, Status, Nº do pedido, Observações e Evidência mudam todo dia, e entram imagens. Para acrescentar algo a ela (registros do ERP, cenário novo):
-
-- baixe a versão atual logo antes de mudar e salve informando essa versão (o conector recusa se alguém salvou no meio);
-- mexa só nas células pedidas, direto no XML da aba, sem regravar o arquivo por biblioteca que perca imagens, filtros ou validações;
-- confira, antes de salvar, que nenhuma outra célula e nenhuma outra parte do arquivo mudou;
-- com o arquivo bloqueado (alguém editando), não force: guarde a versão pronta na pasta de trabalho e diga ao analista.
-
-O `gerar` é para a primeira versão, ou para uma planilha nova.
+Depois de publicada, a planilha vira do time: colunas Quem?, datas, Status, Nº do pedido, Observações e Evidência mudam todo dia, e entram imagens. O `gerar` é para a primeira versão, ou para uma planilha nova. Para acrescentar cenários, ou preencher uma coluna que o analista pediu, use `acrescentar`, como em `destinos.md`. Não edite o arquivo por outro meio: biblioteca de planilha perde imagens, filtros e validações.

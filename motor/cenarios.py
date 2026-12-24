@@ -2,11 +2,19 @@
 """Planilha de cenários de testes do Configurador de Tributos.
 
 Uso:
+    python3 -I motor/cenarios.py premissas --mapeamento <planilha.xlsx> ... --execucao <pasta-de-execucao> ...
     python3 -I motor/cenarios.py regras <planilha-de-mapeamento.xlsx> <saida.json>
     python3 -I motor/cenarios.py referencias <pasta-de-execucao> <saida.json> [--cfop N]
     python3 -I motor/cenarios.py gerar <cenarios.json> <saida.xlsx> [--modelo <modelo.xlsx>] [--substituir]
     python3 -I motor/cenarios.py xmls <cenarios.json> <lote.zip-ou-pasta> <pasta-destino>
+    python3 -I motor/cenarios.py consultas <cenarios.json> <saida.sql> [--sufixo 010] [--pasta-csv <pasta>]
+                                           [--alternativas <produto>]...
+    python3 -I motor/cenarios.py registros <cenarios.json> <pasta-dos-csv> <saida.json>
+    python3 -I motor/cenarios.py acrescentar <atual.xlsx> <cenarios.json> <nova.xlsx>
+    python3 -I motor/cenarios.py acrescentar <atual.xlsx> <valores.json> <nova.xlsx> --coluna E [--trocar-texto]
 
+premissas    diz se dá para gerar os cenários: planilhas de mapeamento legíveis e com linha para testar, e pastas de
+             execução com itens. Não grava nada; sai com código 3 quando falta alguma.
 regras       lista as linhas da Jornada Unificada de uma planilha de mapeamento, com a marca "vermelha"
              (preenchimento ou fonte em tom de vermelho: regra já validada pelo cliente, fora dos testes).
 referencias  resume o itens.jsonl de uma execução do extrair.py por CFOP, percurso, contribuinte, origem e NCM,
@@ -15,11 +23,15 @@ referencias  resume o itens.jsonl de uma execução do extrair.py por CFOP, perc
 gerar        grava a planilha a partir de cenarios.json e do modelo em docs/: abas Orientação, Painel de Gestão
              (fórmulas montadas para as empresas, responsáveis e pessoas do projeto) e Cenários de testes.
 xmls         copia do lote os XMLs das NF de referência para uma pasta, um arquivo por chave, com indice.csv.
+consultas    grava as consultas SQL do ERP já filtradas pelo campo referencia dos cenários. Não acessa o ERP.
+registros    lê os CSVs exportados e acrescenta ao "como incluir" de cada cenário o bloco "Registros no ERP".
+acrescentar  põe cenários novos no fim de uma planilha que o time já usa ou, com --coluna, texto numa coluna dela.
+             Grava sempre em arquivo novo e confere que nada do que existia mudou.
 
 Só biblioteca padrão. O motor não escolhe cenário nem resultado esperado: quem monta cenarios.json é o
 analista (com a skill); aqui só se lê, confere e grava. Nenhum dado de cliente neste arquivo.
 
-Saída: 0 ok; 2 uso ou entrada inválida; 4 a planilha gravada não passou na conferência (nada fica gravado).
+Saída: 0 ok; 2 uso ou entrada inválida; 3 premissa não atendida; 4 a planilha gravada não passou na conferência (nada fica gravado).
 """
 
 import argparse
@@ -35,9 +47,11 @@ import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import cenarios_erp  # noqa: E402
 import comum  # noqa: E402
 import planilha  # noqa: E402
 import xlsx  # noqa: E402
+from cenarios_erp import ErroEntrada  # noqa: E402
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELO_PADRAO = os.path.join(RAIZ, "docs", "(Projeto) - Cenarios de testes.xlsx")
@@ -58,15 +72,12 @@ ALTURA_LINHA = 12.75        # pontos por linha de texto em Arial 10
 ALTURA_MAXIMA = 409.0
 
 CODIGO_USO = 2
+CODIGO_PREMISSA = 3
 CODIGO_GRAVACAO = 4
 
 TOKEN = re.compile(r"\{[A-Z_]+\}")
 CHAVE_NFE = re.compile(r"^\d{44}$")
 ID_CENARIO = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{0,19}$")
-
-
-class ErroEntrada(Exception):
-    """Entrada inválida: uso, arquivo ou cenarios.json."""
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +177,45 @@ def ler_regras(caminho):
             "fora_do_vermelho": sum(1 for l in linhas if not l["vermelha"]), "linhas": linhas}
 
 
+def verificar_premissas(planilhas, execucoes):
+    """[(situação, texto)] do que a geração precisa. situação: ok, aviso ou falta."""
+    achados, para_testar, lidas = [], 0, 0
+    for caminho in planilhas:
+        nome = os.path.basename(str(caminho))
+        try:
+            regras = ler_regras(caminho)
+        except (ErroEntrada, xlsx.ErroModelo, OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError) as erro:
+            achados.append(("falta", "%s: não é uma planilha de mapeamento legível (%s)" % (nome, erro)))
+            continue
+        if not regras["total"]:
+            achados.append(("falta", "%s: a Jornada Unificada está em branco" % nome))
+            continue
+        lidas += 1
+        para_testar += regras["fora_do_vermelho"]
+        achados.append(("ok", "%s: %d linhas, %d em vermelho (já validadas), %d para testar"
+                        % (nome, regras["total"], regras["vermelhas"], regras["fora_do_vermelho"])))
+        if not regras["vermelhas"]:
+            achados.append(("aviso", "%s: nenhuma linha em vermelho. Se o cliente ainda não validou nada, todas viram cenário" % nome))
+    if not planilhas:
+        achados.append(("falta", "planilha de mapeamento preenchida: nenhuma informada"))
+    elif lidas and not para_testar:
+        achados.append(("falta", "nenhuma linha para testar: todas as regras estão em vermelho"))
+    for pasta in execucoes:
+        nome = os.path.basename(os.path.normpath(str(pasta)))
+        if not os.path.isfile(os.path.join(pasta, "itens.jsonl")):
+            achados.append(("falta", "%s: sem itens.jsonl; rode o filtrar.py e o extrair.py com os XMLs da filial" % nome))
+            continue
+        try:
+            total = sum(1 for _ in comum.ler_itens(pasta))
+        except ValueError as erro:
+            achados.append(("falta", "%s: itens.jsonl ilegível (%s)" % (nome, erro)))
+            continue
+        achados.append(("ok" if total else "falta", "%s: %d itens de NF-e extraídos" % (nome, total)))
+    if not execucoes:
+        achados.append(("falta", "XMLs: nenhuma pasta de execução informada; rode o filtrar.py e o extrair.py, um por filial"))
+    return achados
+
+
 # ---------------------------------------------------------------------------
 # referencias: grupos do lote extraído, com a NF-e mais recente
 # ---------------------------------------------------------------------------
@@ -175,8 +225,8 @@ def _tributo(item, nome, *tags):
     return {tag: t[tag] for tag in tags if tag in t}
 
 
-def _destinatario(item):
-    dest = item.get("dest") or {}
+def _parte(item, papel, ausente):
+    dest = item.get(papel) or {}
     if "CNPJ" in dest:
         doc = dest["CNPJ"]
     elif "CPF" in dest:
@@ -184,8 +234,12 @@ def _destinatario(item):
     elif "idEstrangeiro" in dest:
         doc = "estrangeiro"
     else:
-        doc = "sem destinatário"
-    return {"documento": doc, "UF": dest.get("UF"), "indIEDest": dest.get("indIEDest")}
+        doc = ausente
+    return {"documento": doc, "UF": dest.get("UF")}
+
+
+def _destinatario(item):
+    return dict(_parte(item, "dest", "sem destinatário"), indIEDest=(item.get("dest") or {}).get("indIEDest"))
 
 
 def resumir_referencias(pasta_execucao, cfop=None):
@@ -211,7 +265,8 @@ def resumir_referencias(pasta_execucao, cfop=None):
             g["ultima_data"] = data
             g["exemplo"] = {
                 "chave": item.get("chave"), "ref": item.get("ref"), "data": data, "finNFe": item.get("finNFe"),
-                "natOp": item.get("natOp"), "destinatario": dest, "cProd": item.get("cProd"),
+                "natOp": item.get("natOp"), "destinatario": dest,
+                "emitente": _parte(item, "emit", "sem emitente"), "cProd": item.get("cProd"),
                 "xProd": item.get("xProd"),
                 "ICMS": _tributo(item, "ICMS", "grupo", "CST", "CSOSN", "pICMS", "pRedBC", "pICMSST", "pMVAST"),
                 "IPI": _tributo(item, "IPI", "grupo", "CST", "pIPI"),
@@ -263,7 +318,8 @@ def _texto(dados, campo, obrigatorio=True, onde="cenarios.json"):
     return valor.strip()
 
 
-def conferir_cenarios(dados):
+def conferir_cenarios(dados, prefixo="CT-", maior=0):
+    """Confere o cenarios.json. Os ids em branco são numerados pela posição, depois do maior número já usado."""
     if not isinstance(dados, dict):
         raise ErroEntrada("cenarios.json precisa ser um objeto")
     projeto = {
@@ -291,7 +347,7 @@ def conferir_cenarios(dados):
         onde = "cenário %d" % numero
         if not isinstance(bruto, dict):
             raise ErroEntrada("%s: precisa ser um objeto" % onde)
-        ident = _texto(bruto, "id", obrigatorio=False, onde=onde) or "CT-%03d" % numero
+        ident = _texto(bruto, "id", obrigatorio=False, onde=onde) or "%s%03d" % (prefixo, maior + numero)
         if not ID_CENARIO.match(ident) or ident in ids:
             raise ErroEntrada("%s: id inválido ou repetido: %s" % (onde, ident))
         ids.add(ident)
@@ -312,6 +368,9 @@ def conferir_cenarios(dados):
             raise ErroEntrada("%s: responsável deve ser %s ou %s" % (onde, responsaveis[0], responsaveis[1]))
         if c["chave"] and not CHAVE_NFE.match(c["chave"]):
             raise ErroEntrada("%s: chave da NF-e precisa ter 44 dígitos: %s" % (onde, c["chave"]))
+        c["referencia"] = None
+        if bruto.get("referencia") is not None:
+            c["referencia"] = cenarios_erp.conferir_referencia(bruto["referencia"], onde)
         cenarios.append(c)
     projeto["cenarios"] = cenarios
     return projeto
@@ -385,6 +444,12 @@ def _tokens(projeto):
     }
 
 
+def _valores_da_linha(c):
+    return {"A": c["id"], "B": c["empresa"], "C": c["filial"], "D": c["cenario"], "E": c["como_incluir"],
+            "F": c["resultado_esperado"], "G": c["chave"], "H": c["responsavel"], "L": STATUS_INICIAL,
+            "N": c["observacoes"]}
+
+
 def _aba_cenarios(xml, projeto):
     listas = {
         "{LISTA_CLIENTES}": projeto["empresas"],
@@ -404,12 +469,7 @@ def _aba_cenarios(xml, projeto):
     for indice in range(ULTIMA_LINHA - PRIMEIRA_LINHA + 1):
         linha = PRIMEIRA_LINHA + indice
         c = projeto["cenarios"][indice] if indice < len(projeto["cenarios"]) else None
-        if c is None:
-            valores = {}
-        else:
-            valores = {"A": c["id"], "B": c["empresa"], "C": c["filial"], "D": c["cenario"], "E": c["como_incluir"],
-                       "F": c["resultado_esperado"], "G": c["chave"], "H": c["responsavel"], "L": STATUS_INICIAL,
-                       "N": c["observacoes"]}
+        valores = _valores_da_linha(c) if c is not None else {}
         celulas = []
         for col in COLUNAS:
             s = estilos.get((col, linha), estilos.get((col, PRIMEIRA_LINHA)))
@@ -498,6 +558,18 @@ def _aba_painel(xml, projeto):
     return re.sub(r'<dimension ref="[^"]*"\s*/>', '<dimension ref="A1:I%d"/>' % ultima, xml, count=1)
 
 
+def _ligar_recalculo(texto):
+    """workbook.xml com fullCalcOnLoad: o Excel recalcula o Painel ao abrir."""
+    if "<calcPr" in texto:
+        return re.sub(r"<calcPr\b([^>]*?)\s*/>",
+                      lambda m: "<calcPr%s fullCalcOnLoad=\"1\"/>" % re.sub(r'\s*fullCalcOnLoad="[^"]*"', "", m.group(1)),
+                      texto, count=1)
+    for anterior in ("</definedNames>", "</externalReferences>", "</functionGroups>", "</sheets>"):   # ordem do esquema
+        if anterior in texto:
+            return texto.replace(anterior, anterior + '<calcPr fullCalcOnLoad="1"/>', 1)
+    raise xlsx.ErroModelo("workbook.xml sem a lista de abas")
+
+
 def _sem_calcchain(partes):
     """Remove a cadeia de cálculo (o Excel refaz) e liga o recálculo ao abrir."""
     nomes = [info.filename for info, _ in partes]
@@ -510,14 +582,7 @@ def _sem_calcchain(partes):
         if info.filename == xlsx.PARTE_RELS_WORKBOOK:
             dados = re.sub(rb'<Relationship[^>]*Target="[^"]*calcChain\.xml"[^>]*/>', b"", dados)
         if info.filename == xlsx.PARTE_WORKBOOK:
-            texto = dados.decode("utf-8")
-            if "<calcPr" in texto:
-                texto = re.sub(r"<calcPr\b([^>]*?)\s*/>",
-                               lambda m: "<calcPr%s fullCalcOnLoad=\"1\"/>" % re.sub(r'\s*fullCalcOnLoad="[^"]*"', "", m.group(1)),
-                               texto, count=1)
-            else:
-                texto = texto.replace("</workbook>", '<calcPr fullCalcOnLoad="1"/></workbook>')
-            dados = texto.encode("utf-8")
+            dados = _ligar_recalculo(dados.decode("utf-8")).encode("utf-8")
         saida.append((info, dados))
     return saida
 
@@ -586,11 +651,7 @@ def gerar(caminho_json, saida, modelo=None, substituir=False):
         raise ErroEntrada("a planilha de saída já existe (use --substituir): %s" % saida)
     if not str(saida).lower().endswith(".xlsx"):
         raise ErroEntrada("a saída precisa terminar em .xlsx: %s" % saida)
-    try:
-        dados = comum.ler_json(caminho_json)
-    except (OSError, ValueError) as erro:
-        raise ErroEntrada("não consegui ler %s: %s" % (caminho_json, erro)) from None
-    projeto = conferir_cenarios(dados)
+    projeto = conferir_cenarios(_ler_dados(caminho_json))
     with open(modelo, "rb") as arq:
         bruto = arq.read()
     partes = montar_pacote(bruto, projeto)
@@ -643,7 +704,7 @@ class _Lote:
 
 
 def copiar_xmls(caminho_json, lote, destino):
-    projeto = conferir_cenarios(comum.ler_json(caminho_json))
+    projeto = conferir_cenarios(_ler_dados(caminho_json))
     por_chave = {}
     for c in projeto["cenarios"]:
         if c["chave"]:
@@ -687,12 +748,415 @@ def copiar_xmls(caminho_json, lote, destino):
 
 
 # ---------------------------------------------------------------------------
+# consultas e registros: o trabalho está em cenarios_erp.py
+# ---------------------------------------------------------------------------
+
+def _ler_dados(caminho):
+    try:
+        return comum.ler_json(caminho)
+    except (OSError, ValueError) as erro:
+        raise ErroEntrada("não consegui ler %s: %s" % (caminho, erro)) from None
+
+
+def gravar_consultas(caminho_json, saida, sufixo="010", pasta_csv=None, alternativas=()):
+    texto, resumo = cenarios_erp.montar_sql(conferir_cenarios(_ler_dados(caminho_json)), sufixo, pasta_csv, alternativas)
+    os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
+    with open(saida, "w", encoding="utf-8", newline="\n") as arq:
+        arq.write(texto)
+    return resumo
+
+
+def gravar_registros(caminho_json, pasta_csv, saida):
+    if os.path.exists(saida) and os.path.samefile(saida, caminho_json):
+        raise ErroEntrada("a saída não pode ser o próprio cenarios.json: %s" % saida)
+    dados = _ler_dados(caminho_json)
+    novos, resumo = cenarios_erp.preencher(dados, conferir_cenarios(dados), pasta_csv)
+    conferir_cenarios(novos)                         # o texto com o bloco ainda cabe na célula
+    comum.gravar_json(saida, novos)
+    return resumo
+
+
+# ---------------------------------------------------------------------------
+# acrescentar: linhas novas, ou uma coluna, numa planilha que o time já usa
+# ---------------------------------------------------------------------------
+
+LINHA_CABECALHO = PRIMEIRA_LINHA - 1
+CABECALHOS = ("ID", "Cliente", "Filial", "Cenário", "Como incluir o pedido de venda (ou como testar)",
+              "Resultado esperado (Planilha Financeira do pedido)", "NF-e de referência (chave)", "Responsável",
+              "Quem?", "Data prevista", "Data execução", "Status", "Nº do pedido / documento", "Observações",
+              "Evidência do Teste")
+# Colunas que o --coluna aceita. Ficam de fora o ID, as datas e a evidência. Nas de lista, o valor precisa estar nela.
+COLUNAS_DE_LISTA = "BHIL"
+COLUNAS_ACEITAS = "BCDEFGHILMN"
+CAMPO_DA_COLUNA = {"D": "cenario", "E": "como_incluir", "F": "resultado_esperado", "G": "chave", "N": "observacoes"}
+LIMITE_ENVIO = 10 * 1024 * 1024      # envio por referência de arquivo no conector do SharePoint [observado]
+_ID_NUMERADO = re.compile(r"^(.*?)(\d+)$")
+
+
+def _vazia(celula):
+    return not celula or ("formula" not in celula and celula.get("valor") in (None, ""))
+
+
+class _PlanilhaEmUso:
+    """A planilha do time, aberta só para leitura, com a aba de cenários dividida em linhas de XML."""
+
+    def __init__(self, caminho):
+        try:
+            with open(caminho, "rb") as arq:
+                self.partes = xlsx.ler_pacote(arq.read())
+            self.pasta = planilha.ler_pasta(caminho)
+        except (OSError, KeyError, ValueError, zipfile.BadZipFile, ET.ParseError) as erro:
+            raise ErroEntrada("não consegui ler a planilha %s: %s" % (caminho, erro)) from None
+        abas = {a["nome"]: a for a in self.pasta["abas"]}
+        for nome in ABAS:
+            if nome not in abas:
+                raise ErroEntrada("a planilha não tem a aba %s" % nome)
+        self.painel, self.orientacao, self.aba = (abas[nome] for nome in ABAS)
+        cabecalho = self.aba["linhas"].get(LINHA_CABECALHO, {})
+        for letra, esperado in zip(COLUNAS, CABECALHOS):
+            lido = (cabecalho.get(letra) or {}).get("valor")
+            if planilha.chave(lido) != planilha.chave(esperado):
+                raise ErroEntrada("coluna %s da linha %d é \"%s\"; esperada \"%s\". A planilha precisa ter as %d colunas do modelo"
+                                  % (letra, LINHA_CABECALHO, lido or "", esperado, len(CABECALHOS)))
+        self.parte = self.aba["caminho"]
+        self.xml = dict((i.filename, d) for i, d in self.partes)[self.parte].decode("utf-8")
+        if self.xml.count("<sheetData>") != 1 or self.xml.count("</sheetData>") != 1:
+            raise ErroEntrada("a aba de cenários não tem o formato que o motor conhece (sheetData)")
+        self.inicio = self.xml.index("<sheetData>") + len("<sheetData>")
+        self.fim = self.xml.index("</sheetData>")
+        self.linhas = {}
+        for trecho in xlsx._separar(xlsx._LINHA, self.xml[self.inicio:self.fim], "sheetData"):
+            self.linhas[int(xlsx._r_da_tag(trecho))] = trecho
+        self.ids = {}
+        for numero in sorted(self.aba["linhas"]):
+            valor = (self.aba["linhas"][numero].get("A") or {}).get("valor")
+            ident = str(valor).strip() if valor is not None else ""
+            if numero < PRIMEIRA_LINHA or not ident:
+                continue
+            if ident in self.ids:
+                raise ErroEntrada("ID repetido na planilha: %s (linhas %d e %d)" % (ident, self.ids[ident], numero))
+            self.ids[ident] = numero
+
+    def numero_do_id(self):
+        """(prefixo do último ID, maior número existente)."""
+        achados = [(int(m.group(2)), m.group(1)) for m in map(_ID_NUMERADO.match, self.ids) if m]
+        maior, prefixo = max(achados) if achados else (0, "CT-")
+        return prefixo, maior
+
+    def lista(self, coluna, linha):
+        """Nomes da lista suspensa da célula. None quando não há lista, ou quando ela não dá para ler."""
+        alvo = planilha.coluna_para_numero(coluna)
+        for validacao in self.aba["validacoes"]:
+            if validacao["tipo"] != "list":
+                continue
+            for intervalo in validacao["intervalo"].split():
+                limites = planilha.limites_intervalo(intervalo)
+                if limites and limites[0] <= alvo <= limites[2] and limites[1] <= linha <= limites[3]:
+                    return self._nomes(validacao.get("formula1", ""))
+        return None
+
+    def _nomes(self, formula):
+        formula = formula.strip()
+        if len(formula) >= 2 and formula[0] == formula[-1] == '"':
+            return [n.strip() for n in formula[1:-1].split(",")]
+        aba, _, intervalo = formula.rpartition("!")
+        nome = aba.strip("'").replace("''", "'")
+        limites = planilha.limites_intervalo(intervalo)
+        alvo = self.aba if not aba else next((a for a in self.pasta["abas"] if a["nome"] == nome), None)
+        if not limites or alvo is None:
+            return None
+        return [str(c["valor"]).strip() for n, linha in sorted(alvo["linhas"].items()) if limites[1] <= n <= limites[3]
+                for letra, c in linha.items() if limites[0] <= planilha.coluna_para_numero(letra) <= limites[2] and not _vazia(c)]
+
+    def nomes_do_painel(self, titulo):
+        """Rótulos da coluna A na seção do Painel, do título até a próxima seção."""
+        nomes, dentro = [], False
+        for _, linha in sorted(self.painel["linhas"].items()):
+            valor = str((linha.get("A") or {}).get("valor") or "").strip()
+            if valor.startswith("Por "):
+                dentro = valor == titulo
+            elif dentro and valor:
+                nomes.append(valor)
+        return nomes
+
+    def linhas_com_figura(self):
+        """Linhas cobertas por imagem ou forma solta sobre a aba."""
+        cobertas = set()
+        partes = {i.filename: d for i, d in self.partes}
+        with zipfile.ZipFile(io.BytesIO(self._bruto())) as pacote:
+            relacoes = planilha._ler_relacoes(pacote, self.parte).values()
+        for tipo, destino, _ in relacoes:
+            if tipo != "drawing" or destino not in partes:
+                continue
+            for ancora in xlsx._ler_xml_seguro(partes[destino], destino):
+                linhas = [int(e.text) + 1 for e in ancora.iter() if planilha._local(e.tag) == "row" and (e.text or "").strip().isdigit()]
+                if linhas:
+                    cobertas.update(range(min(linhas), max(linhas) + 1))
+        return cobertas
+
+    def _bruto(self):
+        """Pacote mínimo, só com as relações da aba, para o leitor de relações do planilha.py."""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as pacote:
+            for info, dados in self.partes:
+                if info.filename.endswith(".rels"):
+                    pacote.writestr(info.filename, dados)
+        return buffer.getvalue()
+
+    def montar(self, trocadas):
+        """Partes do pacote com as linhas trocadas ou novas e o recálculo ligado; o resto, byte a byte."""
+        linhas = {**self.linhas, **trocadas}
+        xml = self.xml[:self.inicio] + "".join(linhas[n] for n in sorted(linhas)) + self.xml[self.fim:]
+        saida = []
+        for info, dados in self.partes:
+            if info.filename == self.parte:
+                dados = xml.encode("utf-8")
+            elif info.filename == xlsx.PARTE_WORKBOOK:
+                dados = _ligar_recalculo(dados.decode("utf-8")).encode("utf-8")
+            saida.append((info, dados))
+        return saida
+
+    def conferir(self, caminho, trocadas, esperado):
+        """Relê o arquivo gravado. esperado é {(coluna, linha): texto} das células que o motor escreveu."""
+        try:
+            xlsx.validar_pacote(caminho)
+        except xlsx.ErroModelo as erro:
+            raise xlsx.ErroGravacao(str(erro)) from None
+        antes = {i.filename: d for i, d in self.partes}
+        with zipfile.ZipFile(caminho) as pacote:
+            depois = {n: pacote.read(n) for n in pacote.namelist()}
+        if set(antes) != set(depois):
+            raise xlsx.ErroGravacao("a lista de partes do arquivo mudou")
+        mudaram = sorted(n for n in antes if antes[n] != depois[n])
+        if set(mudaram) - {self.parte, xlsx.PARTE_WORKBOOK}:
+            raise xlsx.ErroGravacao("mudou parte que não podia: %s" % ", ".join(mudaram))
+        xml = depois[self.parte].decode("utf-8")
+        inicio, fim = xml.index("<sheetData>") + len("<sheetData>"), xml.index("</sheetData>")
+        gravadas = {int(xlsx._r_da_tag(t)): t for t in xlsx._separar(xlsx._LINHA, xml[inicio:fim], "sheetData")}
+        if xml[:inicio] != self.xml[:self.inicio] or xml[fim:] != self.xml[self.fim:]:
+            raise xlsx.ErroGravacao("a aba de cenários mudou fora das linhas")
+        for numero in set(self.linhas) | set(gravadas):
+            if numero not in trocadas and self.linhas.get(numero) != gravadas.get(numero):
+                raise xlsx.ErroGravacao("a linha %d mudou sem ser pedida" % numero)
+        nova = next(a for a in planilha.ler_pasta(caminho)["abas"] if a["caminho"] == self.parte)
+        for numero in trocadas:
+            lidas, velhas = nova["linhas"].get(numero, {}), self.aba["linhas"].get(numero, {})
+            for letra in set(lidas) | set(velhas) | {c for c, n in esperado if n == numero}:
+                if (letra, numero) in esperado:
+                    if (lidas.get(letra) or {}).get("valor") != esperado[letra, numero]:
+                        raise xlsx.ErroGravacao("célula %s%d não confere com o texto pedido" % (letra, numero))
+                elif lidas.get(letra) != velhas.get(letra):
+                    raise xlsx.ErroGravacao("célula %s%d mudou sem ser pedida" % (letra, numero))
+
+
+def _conferir_destino(atual, saida):
+    if not str(saida).lower().endswith(".xlsx"):
+        raise ErroEntrada("a saída precisa terminar em .xlsx: %s" % saida)
+    if os.path.exists(saida):
+        raise ErroEntrada("a saída já existe; grave num arquivo novo, a planilha do time não é sobrescrita: %s" % saida)
+    if not os.path.isfile(atual):
+        raise ErroEntrada("planilha não encontrada: %s" % atual)
+
+
+def _gravar_em_uso(uso, trocadas, esperado, saida):
+    os.makedirs(os.path.dirname(os.path.abspath(saida)), exist_ok=True)
+    xlsx.gravar_pacote(uso.montar(trocadas), saida, conferir=lambda tmp: uso.conferir(tmp, trocadas, esperado))
+    avisos = []
+    if os.path.getsize(saida) > LIMITE_ENVIO:
+        avisos.append("O arquivo passa de 10 MB: o conector do SharePoint pode recusar; nesse caso o envio é manual.")
+    return avisos
+
+
+def _conferir_lugar(uso, projeto, destino):
+    """O que precisa existir na planilha antes de acrescentar: listas, linhas do Painel e espaço livre."""
+    faltas = []
+    if destino[-1] > ULTIMA_LINHA:
+        faltas.append("as linhas novas iriam até a %d; o Painel e as listas param na %d" % (destino[-1], ULTIMA_LINHA))
+    for campo, coluna, rotulo, secao in (("empresa", "B", "Cliente", "Por cliente"),
+                                         ("responsavel", "H", "Responsável", "Por responsável")):
+        nomes = sorted({c[campo] for c in projeto["cenarios"]})
+        no_painel = uso.nomes_do_painel(secao)
+        for nome in nomes:
+            for linha in destino:
+                lista = uso.lista(coluna, linha)
+                if lista is not None and nome not in lista:
+                    faltas.append("%s não está na lista suspensa da coluna %s" % (nome, rotulo))
+                    break
+            if nome not in no_painel:
+                faltas.append("%s não tem linha na seção \"%s\" do Painel de Gestão" % (nome, secao))
+    if faltas:
+        raise ErroEntrada("nada foi gravado. Falta na planilha: %s. Mudar o que já existe precisa do OK do time" % "; ".join(faltas))
+    figuras = uso.linhas_com_figura()
+    mescladas = [planilha.limites_intervalo(m) for m in uso.aba["mesclas"]]
+    for linha in destino:
+        ocupadas = sorted(l for l, c in uso.aba["linhas"].get(linha, {}).items() if not _vazia(c))
+        if ocupadas:
+            raise ErroEntrada("a célula %s%d já tem conteúdo, logo depois do último cenário. Nada foi gravado" % (ocupadas[0], linha))
+        if linha in figuras or any(m and m[1] <= linha <= m[3] for m in mescladas):
+            raise ErroEntrada("a linha %d tem imagem ou célula mesclada. Nada foi gravado" % linha)
+
+
+def acrescentar_linhas(atual, caminho_json, saida):
+    _conferir_destino(atual, saida)
+    uso = _PlanilhaEmUso(atual)
+    prefixo, maior = uso.numero_do_id()
+    projeto = conferir_cenarios(_ler_dados(caminho_json), prefixo, maior)
+    anterior = maior
+    for c in projeto["cenarios"]:
+        achado = _ID_NUMERADO.match(c["id"])
+        if c["id"] in uso.ids:
+            raise ErroEntrada("o ID %s já existe na planilha (linha %d)" % (c["id"], uso.ids[c["id"]]))
+        if not achado or int(achado.group(2)) <= anterior:
+            raise ErroEntrada("o ID %s não continua a numeração: o maior até ali é %s%03d. Deixe o id em branco para o motor numerar"
+                              % (c["id"], prefixo, anterior))
+        anterior = int(achado.group(2))
+    ultima = max(uso.ids.values(), default=PRIMEIRA_LINHA - 1)
+    destino = [ultima + 1 + i for i in range(len(projeto["cenarios"]))]
+    _conferir_lugar(uso, projeto, destino)
+    estilos = uso.aba["estilos"].get(ultima if uso.ids else PRIMEIRA_LINHA, {})
+    larguras = _larguras(uso.xml)
+    trocadas, esperado = {}, {}
+    for linha, c in zip(destino, projeto["cenarios"]):
+        valores = _valores_da_linha(c)
+        celulas = {}
+        for col in COLUNAS:
+            ref, s = "%s%d" % (col, linha), estilos.get(col)
+            if valores.get(col):
+                celulas[planilha.coluna_para_numero(col)] = xlsx.celula_texto(ref, s or 0, valores[col])
+                esperado[col, linha] = valores[col]
+            elif s is not None:
+                celulas[planilha.coluna_para_numero(col)] = xlsx.celula_vazia(ref, s)
+        for celula in _celulas_da_linha(uso.linhas.get(linha, "")):     # colunas depois da P, só com estilo
+            numero = xlsx._numero_da_coluna(xlsx._r_da_tag(celula))[0]
+            if numero > len(COLUNAS):
+                celulas[numero] = celula
+        altura = _altura({planilha.coluna_para_numero(k): v for k, v in valores.items()}, larguras)
+        trocadas[linha] = '<row r="%d" ht="%s" customHeight="1">%s</row>' % (
+            linha, comum.num(altura), "".join(celulas[n] for n in sorted(celulas)))
+    avisos = _gravar_em_uso(uso, trocadas, esperado, saida)
+    if re.search(r"<autoFilter\b[^>]*[^/]>\s*<(?:filterColumn|sortState)", uso.xml):
+        avisos.append("A aba tem filtro ativo: as linhas novas estão visíveis, mas reaplicar o filtro pode escondê-las.")
+    textos = " ".join(str(c.get("valor") or "") for aba, ate in ((uso.aba, LINHA_CABECALHO - 1), (uso.orientacao, ULTIMA_LINHA))
+                      for n, linha in aba["linhas"].items() if n <= ate for c in linha.values())
+    for empresa in sorted({c["empresa"] for c in projeto["cenarios"]}):
+        if empresa not in textos:
+            avisos.append("O título e a Orientação não citam %s. O motor não mexe neles: pergunte ao time." % empresa)
+    for coluna, rotulo in (("B", "Cliente"), ("H", "Responsável")):
+        if uso.lista(coluna, destino[0]) is None:
+            avisos.append("A coluna %s não tem lista suspensa legível: o nome não foi conferido nela." % rotulo)
+    return {"saida": saida, "linhas": destino, "ids": [c["id"] for c in projeto["cenarios"]], "avisos": avisos}
+
+
+def _celulas_da_linha(trecho):
+    if not trecho or trecho.endswith("/>") and "</row>" not in trecho:
+        return []
+    return xlsx._separar(xlsx._CELULA, trecho[trecho.index(">") + 1:-len("</row>")], "linha")
+
+
+def _valores_da_coluna(dados, coluna):
+    """{ID: texto} do valores.json ou, com um cenarios.json, do campo que vai para a coluna."""
+    if isinstance(dados, dict) and isinstance(dados.get("cenarios"), list):
+        if coluna not in CAMPO_DA_COLUNA:
+            raise ErroEntrada("de um cenarios.json só saem as colunas %s; para a %s, use {\"ID\": \"texto\"}"
+                              % (", ".join(sorted(CAMPO_DA_COLUNA)), coluna))
+        campo = CAMPO_DA_COLUNA[coluna]
+        return {c["id"]: c[campo] for c in conferir_cenarios(dados)["cenarios"] if c[campo]}
+    if not isinstance(dados, dict) or not dados:
+        raise ErroEntrada("valores.json precisa ser um objeto {\"ID\": \"texto\"}, não vazio")
+    return {ident.strip(): _texto({"valor": valor}, "valor", onde=ident) for ident, valor in dados.items()}
+
+
+def acrescentar_coluna(atual, caminho_json, saida, coluna, trocar_texto=False):
+    coluna = coluna.upper()
+    if len(coluna) != 1 or coluna not in COLUNAS_ACEITAS:
+        raise ErroEntrada("--coluna aceita %s (o ID, as datas e a evidência são do time)" % ", ".join(COLUNAS_ACEITAS))
+    _conferir_destino(atual, saida)
+    valores = _valores_da_coluna(_ler_dados(caminho_json), coluna)
+    uso = _PlanilhaEmUso(atual)
+    alvo = planilha.coluna_para_numero(coluna)
+    igual = lambda t: re.sub(r"\s+", " ", str(t)).strip()
+    trocadas, esperado, conflitos, iguais = {}, {}, [], 0
+    for ident, texto in valores.items():
+        if ident not in uso.ids:
+            continue
+        linha = uso.ids[ident]
+        celula = uso.aba["linhas"].get(linha, {}).get(coluna)
+        if celula and ("formula" in celula or celula.get("tipo") == "erro"):
+            raise ErroEntrada("a célula %s%d (%s) tem fórmula ou imagem. Nada foi gravado" % (coluna, linha, ident))
+        if coluna in COLUNAS_DE_LISTA:
+            lista = uso.lista(coluna, linha)
+            if lista is not None and texto not in lista:
+                raise ErroEntrada("%s: \"%s\" não está na lista suspensa da coluna %s. Nada foi gravado" % (ident, texto, coluna))
+        if not _vazia(celula):
+            if igual(celula["valor"]) == igual(texto):
+                iguais += 1
+                continue
+            if not igual(texto).startswith(igual(celula["valor"])) and not trocar_texto:
+                conflitos.append(ident)
+                continue
+        trocadas[linha] = _trocar_celula(uso, linha, coluna, alvo, texto)
+        esperado[coluna, linha] = texto
+    if conflitos:
+        raise ErroEntrada("nada foi gravado. A coluna %s destes IDs tem um texto que o novo não mantém: %s. O texto novo precisa "
+                          "começar pelo que está lá; para trocar de propósito, com o OK do time, use --trocar-texto"
+                          % (coluna, ", ".join(conflitos)))
+    fora = [i for i in valores if i not in uso.ids]
+    if not trocadas:
+        raise ErroEntrada("nada a gravar na coluna %s: %d iguais ao que já está lá, %d IDs não encontrados%s"
+                          % (coluna, iguais, len(fora), " (%s)" % ", ".join(fora) if fora else ""))
+    avisos = _gravar_em_uso(uso, trocadas, esperado, saida)
+    avisos.append("A altura das linhas não mudou: ajuste no Excel se algum texto ficar cortado.")
+    return {"saida": saida, "celulas": len(trocadas), "iguais": iguais, "nao_encontrados": fora, "avisos": avisos}
+
+
+def _trocar_celula(uso, linha, coluna, alvo, texto):
+    """A linha com uma célula de texto no lugar da que havia na coluna; a tag da linha e as outras células não mudam."""
+    trecho = uso.linhas[linha]
+    abertura = trecho[:trecho.index(">") + 1]
+    s = uso.aba["estilos"].get(linha, {}).get(coluna, uso.aba["estilos"].get(PRIMEIRA_LINHA, {}).get(coluna, 0))
+    nova = xlsx.celula_texto("%s%d" % (coluna, linha), s, texto)
+    celulas = [(xlsx._numero_da_coluna(xlsx._r_da_tag(c))[0], c) for c in _celulas_da_linha(trecho)]
+    celulas = sorted([par for par in celulas if par[0] != alvo] + [(alvo, nova)], key=lambda par: par[0])
+    return abertura + "".join(c for _, c in celulas) + "</row>"
+
+
+# ---------------------------------------------------------------------------
 # Linha de comando
 # ---------------------------------------------------------------------------
+
+def _imprimir_avisos(avisos):
+    for aviso in avisos:
+        print("Aviso: %s" % aviso)
+
+
+def _imprimir_consultas(resumo, saida):
+    print("Consultas gravadas em %s: %s" % (saida, ", ".join(resumo["entram"])))
+    for nome, motivo in resumo["omitidas"]:
+        print("Fora: %s (%s)" % (nome, motivo))
+    if resumo["sem_referencia"]:
+        print("Aviso: com chave de NF-e e sem o campo referencia, fora das consultas: %s" % ", ".join(resumo["sem_referencia"]))
+
+
+def _imprimir_registros(resumo, saida):
+    print("Registros acrescentados a %d cenários. Gravado em %s" % (len(resumo["cenarios"]), saida))
+    for c in resumo["cenarios"]:
+        tes = "TES %s, %s" % (c["tes"]["escolhida"], c["tes"]["criterio"]) if c["tes"] else "sem TES"
+        print("%s: %s; %d em Atenção" % (c["id"], tes, len(c["atencao"])))
+    for nome, falta in resumo["faltam"]:
+        print("Não veio: %s. Fica sem preencher: %s" % (nome, falta))
+    if resumo["ja_tinham"]:
+        print("Já tinham o bloco de registros, não mexi: %s" % ", ".join(resumo["ja_tinham"]))
+    if resumo["sem_referencia"]:
+        print("Aviso: com chave de NF-e e sem o campo referencia, sem registros: %s" % ", ".join(resumo["sem_referencia"]))
+    _imprimir_avisos(resumo["avisos"])
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Planilha de cenários de testes do Configurador de Tributos.")
     sub = parser.add_subparsers(dest="comando", required=True)
+    p = sub.add_parser("premissas", help="confere se dá para gerar os cenários, sem gravar nada")
+    p.add_argument("--mapeamento", action="append", default=[], metavar="PLANILHA")
+    p.add_argument("--execucao", action="append", default=[], metavar="PASTA")
     p = sub.add_parser("regras", help="linhas da Jornada Unificada com a marca de vermelha")
     p.add_argument("planilha")
     p.add_argument("saida")
@@ -709,9 +1173,33 @@ def main(argv=None):
     p.add_argument("cenarios")
     p.add_argument("lote")
     p.add_argument("destino")
+    p = sub.add_parser("consultas", help="consultas SQL do ERP filtradas pelos cenários")
+    p.add_argument("cenarios")
+    p.add_argument("saida")
+    p.add_argument("--sufixo", default="010", help="sufixo das tabelas da empresa: 010 para a 01")
+    p.add_argument("--pasta-csv", help="pasta em que os CSVs serão gravados, citada no cabeçalho")
+    p.add_argument("--alternativas", action="append", default=[], metavar="PRODUTO",
+                   help="inclui a Q15, com produtos de mesmo NCM e origem deste; pode repetir")
+    p = sub.add_parser("registros", help="acrescenta os registros do ERP a partir dos CSVs exportados")
+    p.add_argument("cenarios")
+    p.add_argument("pasta_csv")
+    p.add_argument("saida")
+    p = sub.add_parser("acrescentar", help="cenários novos, ou uma coluna, numa planilha em uso")
+    p.add_argument("atual")
+    p.add_argument("dados")
+    p.add_argument("saida")
+    p.add_argument("--coluna")
+    p.add_argument("--trocar-texto", action="store_true", help="com --coluna, aceita trocar texto que já existe")
     args = parser.parse_args(argv)
     try:
-        if args.comando == "regras":
+        if args.comando == "premissas":
+            achados = verificar_premissas(args.mapeamento, args.execucao)
+            for situacao, texto in achados:
+                print("%s: %s" % ({"ok": "OK", "aviso": "Aviso", "falta": "FALTA"}[situacao], texto))
+            faltas = sum(1 for situacao, _ in achados if situacao == "falta")
+            print("Premissas atendidas: pode gerar." if not faltas else "Não dá para gerar ainda: %d premissas não atendidas." % faltas)
+            return CODIGO_PREMISSA if faltas else 0
+        elif args.comando == "regras":
             resultado = ler_regras(args.planilha)
             comum.gravar_json(args.saida, resultado)
             print("%s: %d linhas na %s, %d em vermelho (fora dos testes), %d para testar. Gravado em %s"
@@ -730,6 +1218,25 @@ def main(argv=None):
                 "%s %d" % kv for kv in sorted(resultado["por_responsavel"].items()))))
             if resultado["sem_nf_de_referencia"]:
                 print("Sem NF de referência: %s" % ", ".join(resultado["sem_nf_de_referencia"]))
+        elif args.comando == "consultas":
+            _imprimir_consultas(gravar_consultas(args.cenarios, args.saida, args.sufixo, args.pasta_csv, args.alternativas), args.saida)
+        elif args.comando == "registros":
+            _imprimir_registros(gravar_registros(args.cenarios, args.pasta_csv, args.saida), args.saida)
+        elif args.comando == "acrescentar":
+            if args.trocar_texto and not args.coluna:
+                raise ErroEntrada("--trocar-texto só vale com --coluna")
+            if args.coluna:
+                resultado = acrescentar_coluna(args.atual, args.dados, args.saida, args.coluna, args.trocar_texto)
+                print("Coluna %s: %d células preenchidas, %d já iguais. Gravado em %s"
+                      % (args.coluna.upper(), resultado["celulas"], resultado["iguais"], resultado["saida"]))
+                if resultado["nao_encontrados"]:
+                    print("IDs não encontrados na planilha: %s" % ", ".join(resultado["nao_encontrados"]))
+            else:
+                resultado = acrescentar_linhas(args.atual, args.dados, args.saida)
+                print("Cenários acrescentados: %d (%s a %s, linhas %d a %d). Gravado em %s"
+                      % (len(resultado["ids"]), resultado["ids"][0], resultado["ids"][-1], resultado["linhas"][0],
+                         resultado["linhas"][-1], resultado["saida"]))
+            _imprimir_avisos(resultado["avisos"])
         else:
             resultado = copiar_xmls(args.cenarios, args.lote, args.destino)
             print("XMLs copiados: %d para %s (com indice.csv)" % (resultado["copiados"], resultado["destino"]))

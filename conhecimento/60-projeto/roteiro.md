@@ -4,7 +4,7 @@ tipo: referencia
 escopo: geral
 release: "12.1.2510"
 estado: rascunho
-revisao: 2026-12-21
+revisao: 2026-12-24
 fontes: []
 tags: [projeto, roteiro]
 ---
@@ -61,6 +61,15 @@ Limites do motor achados ao construir a skill. A etapa 8 não mexe nos scripts e
 | 2 | Nome de cliente com mais de 11 caracteres: o `gerar.py` sai com código 2, porque com " - Jornada Unificada" o nome da aba passa de 31 caracteres. | A skill pede um nome curto. |
 | 3 | A revisão de uma planilha gerada pelo motor marca `LINHA_SEM_ITEM` nas linhas de NFC-e, porque o `conferir.py` deixa a NFC-e de fora. | O `revisao.md` lista a NFC-e entre o que não foi conferido, mas a linha de NFC-e aparece também como ajuste a verificar. |
 | 4 | O TSV do `mapa.py` grava valores copiados do XML (descrição, CST, CSOSN, cClassTrib, cEnq, cBenef, CFOP) sem proteção contra fórmula: um valor que comece com `=`, `+`, `-` ou `@` vira fórmula quando o TSV é colado ou aberto no Excel. Um XML de fornecedor preparado poderia usar isso. Achado pela revisão automática de segurança em 19/12/2026. Correção sugerida: prefixar com `'` a célula que comece com esses caracteres e validar os campos de código por padrão, trocando o que não casar por VALIDAR. | Resolvido em parte em 21/12/2026: a célula que começa com esses caracteres ganha o apóstrofo (número com sinal e o traço sozinho ficam como estão). A validação dos campos de código por padrão não foi feita. |
+
+## Cenários de testes e consultas do ERP (24/12/2026)
+
+Plugin 0.4.0, especificação em `docs/especificacoes/2026-12-24-cenarios-de-teste.md`. A skill `cenarios-de-teste`, opcional, confere as premissas, pergunta o destino e gera a planilha ou acrescenta numa que o time já usa; a skill `consultas-erp` escreve o SQL e lê os CSVs. Falta:
+
+- Usar as duas skills numa sessão de verdade, com o plugin instalado. Em 24/12/2026 o Claude Code registrou o plugin 0.4.0 com as três skills (`claude --plugin-dir`), mas a invocação não foi provada: a sessão sem interface parou no pedido de permissão.
+- Rodar as consultas geradas num ambiente do Protheus: a Q15 nunca foi executada, e a Q03 passou a filtrar pela UF do cenário.
+- Conferir na Q10, na Q13 e na Q14 o tipo do documento: em nota de devolução ou beneficiamento, o código gravado em `D1_FORNECE` pode ser de cliente, e em `D2_CLIENTE`, de fornecedor `[inferência]`; a junção com `SA2` ou `SA1` traria o cadastro errado.
+- Testar o envio ao Google Drive e a escrita numa planilha do Google com a saída do motor.
 
 ## Notas citadas e ainda não escritas
 

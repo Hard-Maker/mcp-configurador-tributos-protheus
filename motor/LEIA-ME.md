@@ -23,10 +23,15 @@ python3 -I motor/consultar.py estado <exec> [--saida <pasta>] (--celula <aba>!<c
 python3 -I motor/consultar.py itens <exec> [--saida <pasta>] --pendencia <id> [--json]
 python3 -I motor/consultar.py fiscal <exec> [--saida <pasta>] [--perguntas <arquivo>]
 python3 -I motor/consultar.py revisao <exec>
+python3 -I motor/cenarios.py premissas --mapeamento <planilha-de-mapeamento.xlsx> --execucao <exec>
 python3 -I motor/cenarios.py regras <planilha-de-mapeamento.xlsx> <saida.json>
 python3 -I motor/cenarios.py referencias <exec> <saida.json> [--cfop N]
 python3 -I motor/cenarios.py gerar <cenarios.json> <saida.xlsx> [--modelo <modelo.xlsx>] [--substituir]
 python3 -I motor/cenarios.py xmls <cenarios.json> <zip-ou-pasta-de-xml> <pasta-destino>
+python3 -I motor/cenarios.py consultas <cenarios.json> <saida.sql> [--sufixo 010] [--pasta-csv <pasta>] [--alternativas <produto>]
+python3 -I motor/cenarios.py registros <cenarios.json> <pasta-dos-csv> <saida.json>
+python3 -I motor/cenarios.py acrescentar <atual.xlsx> <cenarios.json> <nova.xlsx>
+python3 -I motor/cenarios.py acrescentar <atual.xlsx> <valores.json> <nova.xlsx> --coluna E [--trocar-texto]
 ```
 
 `filtrar.py` vem primeiro: separa do lote só as notas em que o CNPJ da filial é emitente ou destinatário (mais os CT-e em que a filial é parte e os eventos dessas notas) e grava `<exec>/lote-filtrado.zip`, sem alterar o lote original. Os outros scripts leem o lote filtrado; o `extrair.py` ainda aceita o lote original, mas aí as notas de outra filial entram com sentido REVISAR e o `gerar.py` para com código 4.
@@ -35,7 +40,9 @@ python3 -I motor/cenarios.py xmls <cenarios.json> <zip-ou-pasta-de-xml> <pasta-d
 
 `consultar.py` só lê as saídas de uma execução, sem precisar abrir os arquivos inteiros. Depois do `gerar.py`: `resumo` mostra o que foi gerado, `pendencias`, `estado` e `itens` respondem sobre uma pendência ou uma célula, e `fiscal` grava `<exec>/pendencias-para-o-fiscal.md`, o arquivo que o analista leva ao Fiscal do cliente. Depois de `extrair.py`, `planilha.py` e `conferir.py`, numa pasta de execução só da revisão, `revisao` grava `<exec>/revisao.md`, com os erros e os ajustes. É o que a skill do plugin usa; ver "Instalar a skill" no `README.md`.
 
-`cenarios.py` monta a planilha de cenários de testes (skill `cenarios-de-teste`), depois da planilha de mapeamento validada pelo Fiscal: `regras` lista as linhas da Jornada Unificada e marca as em vermelho (já validadas pelo cliente), `referencias` resume o `itens.jsonl` por CFOP, percurso, contribuinte, origem e NCM com a NF-e mais recente de cada grupo, `gerar` grava a planilha a partir do `cenarios.json` que a skill monta e do modelo `docs/(Projeto) - Cenarios de testes.xlsx`, e `xmls` copia os XMLs das NF de referência, um por chave.
+`cenarios.py` monta a planilha de cenários de testes (skill `cenarios-de-teste`), depois da planilha de mapeamento validada pelo Fiscal: `regras` lista as linhas da Jornada Unificada e marca as em vermelho (já validadas pelo cliente), `referencias` resume o `itens.jsonl` por CFOP, percurso, contribuinte, origem e NCM com a NF-e mais recente de cada grupo, `gerar` grava a planilha a partir do `cenarios.json` que a skill monta e do modelo `docs/(Projeto) - Cenarios de testes.xlsx`, e `xmls` copia os XMLs das NF de referência, um por chave. Antes de tudo, `premissas` diz se dá para gerar (código 3 quando falta algo), sem gravar nada.
+
+Com o campo `referencia` nos cenários, `consultas` grava o SQL do ERP já filtrado, a partir de `skills/cenarios-de-teste/referencia/consultas-erp.sql`, e `registros` lê os CSVs exportados e acrescenta a cada cenário o bloco "Registros no ERP", com os candidatos e o critério da TES em `registros_erp`. `acrescentar` põe cenários novos, ou uma coluna, numa planilha que o time já usa: mexe só no XML das linhas pedidas, grava em arquivo novo e confere, byte a byte, que as outras partes e linhas são as mesmas.
 
 ## O que cada script faz
 
@@ -50,7 +57,8 @@ python3 -I motor/cenarios.py xmls <cenarios.json> <zip-ou-pasta-de-xml> <pasta-d
 | `mapa.py` | Pasta de execução | `mapa/`: `cenarios.json`, `mapa-<tipo>.tsv` (28 colunas), `resumo.json` | `criterios-de-cenario`, `mapa-tributario-por-cenario` |
 | `gerar.py` | Pasta de execução com `itens.jsonl`; modelo em `docs/`; `parametros.json` com o nome do cliente e o código da filial | `geracao/`: a planilha `.xlsx` preenchida, `linhas.json`, `estado.jsonl`, `pendencias.tsv`, `perfis.json`, `candidatos_terceiros.json`, `resumo.json` | `ESPECIFICACAO-GERAR.md` |
 | `consultar.py` | Pasta de execução; subcomandos `resumo`, `pendencias`, `estado`, `itens`, `fiscal` e `revisao` | Texto na tela (ou JSON, com `--json`); `fiscal` grava `<exec>/pendencias-para-o-fiscal.md` e `revisao` grava `<exec>/revisao.md`. Não altera nenhuma saída dos outros scripts. | `docs/especificacoes/2026-12-19-skill-portatil.md` |
-| `cenarios.py` | Planilha de mapeamento (`regras`); pasta de execução (`referencias`); `cenarios.json` e modelo em `docs/` (`gerar`); `cenarios.json` e lote (`xmls`) | `regras` e `referencias`: JSON; `gerar`: a planilha `.xlsx` com as abas Orientação, Painel de Gestão (fórmulas montadas para as empresas, responsáveis e pessoas) e Cenários de testes; `xmls`: `<chave>.xml` e `indice.csv`. Pessoa física sai sem CPF | `skills/cenarios-de-teste/` |
+| `cenarios.py` | Planilha de mapeamento (`regras`); pasta de execução (`referencias`); `cenarios.json` e modelo em `docs/` (`gerar`); `cenarios.json` e lote (`xmls`); `cenarios.json` e CSVs do ERP (`consultas`, `registros`); planilha em uso (`acrescentar`) | `regras` e `referencias`: JSON; `gerar`: a planilha `.xlsx` com as abas Orientação, Painel de Gestão (fórmulas montadas para as empresas, responsáveis e pessoas) e Cenários de testes; `xmls`: `<chave>.xml` e `indice.csv`; `consultas`: `.sql`; `registros`: o `cenarios.json` com os registros; `acrescentar`: planilha nova, sem tocar na atual. Pessoa física sai sem CPF | `skills/cenarios-de-teste/` |
+| `cenarios_erp.py` | — | Montagem das consultas e escolha dos registros, usadas pelo `cenarios.py` | `docs/especificacoes/2026-12-24-cenarios-de-teste.md` |
 | `cfop.py` | Página do Anexo II do Convênio s/nº de 1970 (tabela de CFOP), salva do site do CONFAZ | `dados/cfop.json`: a descrição oficial de cada CFOP, que o `gerar.py` usa na coluna DESC_OP da Jornada. Não acessa a rede. Rodar de novo quando um Ajuste SINIEF mudar o anexo | `ESPECIFICACAO-GERAR.md` |
 | `xlsx.py` | — | Gravação do `.xlsx` a partir de uma cópia do modelo, sem tocar no original, e conferência do pacote gravado | `ESPECIFICACAO-GERAR.md` |
 | `comum.py` | — | Funções compartilhadas (números, textos, leitura dos arquivos) | — |

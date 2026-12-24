@@ -2,7 +2,7 @@
 
 `<plugin>` é a pasta do plugin indicada no SKILL.md. Troque o marcador por ela antes de rodar qualquer comando, mantendo as aspas.
 
-O `cenarios.py gerar` lê este arquivo e grava a planilha a partir do modelo `"<plugin>/docs/(Projeto) - Cenarios de testes.xlsx"`. Grave-o em UTF-8, na pasta `cenarios-<AAAA-MM-DD>-<rótulo>/`. Exemplo com dados fictícios:
+O `cenarios.py` lê este arquivo no `gerar`, no `consultas`, no `registros`, no `acrescentar` e no `xmls`. O `gerar` grava a planilha a partir do modelo `"<plugin>/docs/(Projeto) - Cenarios de testes.xlsx"`. Grave-o em UTF-8, na pasta `cenarios-<AAAA-MM-DD>-<rótulo>/`. Exemplo com dados fictícios:
 
 ```json
 {
@@ -23,7 +23,20 @@ O `cenarios.py gerar` lê este arquivo e grava a planilha a partir do modelo `"<
       "resultado_esperado": "ICMS CST 00: alíquota da regra por NCM (18% na NF de ref.)\nIPI CST 99: sem valor\nPIS CST 01: 0,65%\nCOFINS CST 01: 3%",
       "chave": "35000000000000000000000000000000000000000001",
       "responsavel": "Consultoria X",
-      "observacoes": ""
+      "observacoes": "",
+      "referencia": {
+        "tipo": "N",
+        "filial_cnpj": "00000000000191",
+        "documento": "00000000000272",
+        "uf": "SP",
+        "produto": "000000",
+        "ncm": "95030099",
+        "origem": "1",
+        "cfop": "5102",
+        "natureza": "VENDA DE MERCADORIA",
+        "cst": {"ICMS": "00", "IPI": "50"},
+        "indIEDest": "1"
+      }
     }
   ]
 }
@@ -39,7 +52,7 @@ O `cenarios.py gerar` lê este arquivo e grava a planilha a partir do modelo `"<
 | `pessoas` | não | Lista da coluna Quem? e linhas "Por pessoa" do Painel. Sem pessoas, a lista fica só com a consultoria e o Painel sem essa seção. |
 | `pasta_xmls` | não | Nome da pasta dos XMLs citada na Orientação. Padrão `xmls-dos-cenarios`. |
 | `fora_do_escopo` | não | Frase acrescentada a "Regras em vermelho... já validadas pelo cliente." |
-| `cenarios[].id` | não | Coluna ID. Em branco, o motor numera `CT-001`, `CT-002`... na ordem da lista. |
+| `cenarios[].id` | não | Coluna ID. Em branco, o motor numera `CT-001`, `CT-002`... na ordem da lista; no `acrescentar`, a partir do maior ID da planilha. |
 | `cenarios[].empresa` | sim | Coluna Cliente. Precisa estar em `empresas`. |
 | `cenarios[].filial` | sim | Coluna Filial ("Alfa SP (CNPJ)"). |
 | `cenarios[].cenario` | sim | Coluna Cenário. |
@@ -48,6 +61,21 @@ O `cenarios.py gerar` lê este arquivo e grava a planilha a partir do modelo `"<
 | `cenarios[].chave` | não | Coluna NF-e de referência: 44 dígitos. |
 | `cenarios[].responsavel` | sim | Coluna Responsável: `consultoria` ou `responsavel_cliente`. |
 | `cenarios[].observacoes` | não | Coluna Observações. |
+| `cenarios[].referencia` | não | Não vai para a planilha. É o que o `consultas` e o `registros` usam. Preencha em todo cenário com NF de referência. |
+
+Campos de `referencia` (todos em texto):
+
+| Campo | Obrigatório | Conteúdo |
+| --- | --- | --- |
+| `tipo` | sim | `N` (pedido normal), `D` (devolução de compra), `B` (utiliza fornecedor) ou `entrada` (documento de entrada). |
+| `filial_cnpj` | sim | CNPJ da filial do cenário, a que inclui o pedido ou recebe a entrada. |
+| `cfop` | sim | CFOP da NF de referência ou da regra. Diz também se é devolução de venda, transferência ou importação. |
+| `documento` | não | CNPJ do outro participante: o cliente no pedido `N` e na devolução de venda; o fornecedor no `D`, no `B` e nas outras entradas. Pessoa física: `"pessoa física"`. Exterior: `"estrangeiro"`. CPF é recusado. Sem o campo, o cenário é preventivo (sem NF) e o motor busca clientes contribuintes da `uf`. |
+| `uf` | não | UF do participante. Necessária para pessoa física e para cenário preventivo. |
+| `produto`, `ncm`, `origem` | não | Código do produto, NCM e origem do XML. Sem o produto, não há filtro de produto, preço nem NF de origem. |
+| `natureza` | não | Natureza da operação da NF (`natOp`): ajuda a escolher a TES pelos atributos. |
+| `cst` | não | CST por tributo na NF. O motor compara com o previsto no `resultado_esperado` (linhas "ICMS CST 00: ..."). |
+| `indIEDest` | não | Como na NF: 1 contribuinte, 2 isento, 9 não contribuinte. Serve para acusar cadastro diferente. |
 
 O motor põe "Não iniciado" no Status de todos e deixa em branco Quem?, datas, Nº do pedido e Evidência, que são do time.
 

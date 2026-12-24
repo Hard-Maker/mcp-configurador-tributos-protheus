@@ -50,6 +50,12 @@ REGRAS_PERMITIDAS_CENARIOS = tuple('Bash(%s -I -B "${CLAUDE_PLUGIN_ROOT}/motor/%
 # Referência citada pela skill de cenários: a dela, não as da skill mapeamento (python.md, gerar.md).
 REFERENCIA_CITADA_CENARIOS = re.compile(r"(?<!mapeamento/)referencia/([\w-]+\.(?:md|sql))")
 
+# Skill das consultas do ERP: só o cenarios.py e as conferências fora do motor. As referências são as da skill de
+# cenários; ela não tem pasta própria, para não haver segunda cópia do SQL.
+SKILL_CONSULTAS = os.path.join(SKILLS, "consultas-erp", "SKILL.md")
+REGRAS_PERMITIDAS_CONSULTAS = tuple('Bash(%s -I -B "${CLAUDE_PLUGIN_ROOT}/motor/cenarios.py" *)' % python
+                                    for python in FORMAS_DO_PYTHON) + REGRAS_FORA_DO_MOTOR
+
 # Chamada de script do motor: o comando Python, as opções dele e o caminho do script.
 CHAMADA_DO_MOTOR = re.compile(
     r"(?:^|(?<=[\s`(\"']))(?:python3|python|py -3)((?:\s+-[A-Za-z0-9]+)*)\s+"
@@ -315,6 +321,42 @@ class TestSkillCenarios(unittest.TestCase):
         comando = "/%s:cenarios-de-teste" % NOME_PLUGIN
         self.assertIn(comando, ler_texto(SKILL))
         self.assertIn(comando, ler_texto(os.path.join(REFERENCIA, "gerar.md")))
+
+
+    def test_geracao_e_opcional_e_confere_premissas(self):
+        texto = ler_texto(SKILL_CENARIOS)
+        self.assertIn("**opcional**", texto)
+        self.assertIn('motor/cenarios.py" premissas', texto)
+        self.assertLess(texto.index("**Premissas.**"), texto.index("**Gravar e enviar.**"))
+        self.assertIn("opcional", ler_texto(SKILL).split("Por último, pergunte")[1].split("\n")[0])
+
+    def test_perguntas_do_fluxo(self):
+        fluxo = ler_texto(SKILL_CENARIOS).split("## Fluxo")[1]
+        for termo in ("Onde gerar", "Google Drive", "SharePoint", "onde estão os XMLs", "onde estão as planilhas de regras",
+                      "Em que diretório estão os resultados das consultas?", "homologação ou produção"):
+            self.assertIn(termo, fluxo)
+
+
+class TestSkillConsultas(unittest.TestCase):
+    """A skill consultas-erp: só as consultas e a leitura dos resultados, a qualquer momento."""
+
+    def test_frontmatter_e_regras(self):
+        campos = frontmatter(ler_texto(SKILL_CONSULTAS))
+        self.assertIsNotNone(campos, "SKILL.md precisa começar com frontmatter YAML entre linhas ---")
+        self.assertEqual(campos.get("name"), "consultas-erp")
+        self.assertTrue(0 < len(campos["description"]) <= LIMITE_DESCRICAO, "description vazia ou longa demais")
+        self.assertEqual(sorted(campos["allowed-tools"]), sorted(REGRAS_PERMITIDAS_CONSULTAS))
+
+    def test_marcador_e_sem_copia_do_sql(self):
+        texto = ler_texto(SKILL_CONSULTAS)
+        self.assertRegex(texto, DEFINICAO_DO_MARCADOR)
+        self.assertIn("skills/cenarios-de-teste/referencia/consultas-erp.sql", texto)
+        self.assertNotIn("D_E_L_E_T_", texto)
+        self.assertEqual([c for c in arquivos_de(SKILLS) if c.endswith(".sql")],
+                         [os.path.join(REFERENCIA_CENARIOS, "consultas-erp.sql")])
+
+    def test_cenarios_cita_o_comando(self):
+        self.assertIn("/%s:consultas-erp" % NOME_PLUGIN, ler_texto(SKILL_CENARIOS))
 
 
 class TestConferenciasDoTexto(unittest.TestCase):
